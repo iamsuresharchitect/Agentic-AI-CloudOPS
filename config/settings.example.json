@@ -1,0 +1,16 @@
+{
+  "accounts": {"Build": "111111111111", "Dev": "222222222222", "QA": "222222222222", "Prod": "333333333333"},
+  "regions": ["ap-southeast-1", "ap-south-1", "us-east-1", "eu-central-1"],
+  "bedrock_region": "us-east-1",
+  "model_id": "us.amazon.nova-2-lite-v1:0",
+  "snow_instance_url": "https://devXXXXX.service-now.com",
+  "techops_group": "TechOPS Server Engineer Team",
+  "agent_user": "cloudops.agent",
+  "trigger_category": "Infrastructure",
+  "allowed_services": ["nginx", "httpd", "W3SVC"],
+  "allowed_instance_types": ["t3.small", "t3.medium", "t3.large", "t3.xlarge", "m6i.large", "m6i.xlarge"],
+  "cleanup_path_sets": {"linux_logs": ["/var/log", "/tmp", "/var/tmp"], "windows_temp": ["C:\\Windows\\Temp"]},
+  "approval_ttl_minutes": 240,
+  "clarification_timeout_minutes": 120,
+  "max_actions_per_resource_per_day": 3
+}

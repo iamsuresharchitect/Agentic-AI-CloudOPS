@@ -43,3 +43,12 @@ def test_execution_flag_values(value, expected):
     ssm = boto3.client("ssm")
     ssm.put_parameter(Name="/cloudops/execution_enabled", Value=value, Type="String")
     assert execution_enabled(ssm) is expected
+
+
+def test_example_settings_file_is_valid_without_generated_fields():
+    import json
+    from pathlib import Path
+    data = json.loads(Path("config/settings.example.json").read_text(encoding="utf-8"))
+    data.update(snow_secret_arn="x", hmac_secret_arn="y", state_table="t", transcript_bucket="b")
+    s = Settings.model_validate(data)
+    assert set(s.cleanup_path_sets) == {"linux_logs", "windows_temp"}
