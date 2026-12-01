@@ -1,0 +1,264 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  CloudOps agent SSM documents (deploy once per account per region).
+  Diag documents are read-only and runnable by CloudOpsAgentReadOnly.
+  Fix documents are runnable only by CloudOpsAgentFix (executor, after approval).
+
+Parameters:
+  AllowedServices:
+    Type: CommaDelimitedList
+    Description: Service names the agent may restart (must match Settings.allowed_services).
+    Default: "nginx,httpd,W3SVC,Spooler"
+
+Resources:
+  DiagTopProcesses:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: CloudOps-Diag-TopProcesses
+      DocumentType: Command
+      DocumentFormat: YAML
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: "Read-only: top processes by CPU and memory."
+        mainSteps:
+          - action: aws:runShellScript
+            name: linux
+            precondition: {StringEquals: [platformType, Linux]}
+            inputs:
+              runCommand:
+                - "uptime"
+                - "free -m"
+                - "ps -eo pid,user,%cpu,%mem,rss,etime,comm --sort=-%cpu | head -n 15"
+                - "ps -eo pid,user,%cpu,%mem,rss,etime,comm --sort=-%mem | head -n 15"
+          - action: aws:runPowerShellScript
+            name: windows
+            precondition: {StringEquals: [platformType, Windows]}
+            inputs:
+              runCommand:
+                - "Get-CimInstance Win32_OperatingSystem | Select-Object @{n='FreeMemMB';e={[int]($_.FreePhysicalMemory/1024)}},@{n='TotalMemMB';e={[int]($_.TotalVisibleMemorySize/1024)}} | Format-List"
+                - "Get-Process | Sort-Object CPU -Descending | Select-Object -First 15 Id,ProcessName,CPU,@{n='WS_MB';e={[int]($_.WorkingSet64/1MB)}} | Format-Table -AutoSize"
+                - "Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 15 Id,ProcessName,@{n='WS_MB';e={[int]($_.WorkingSet64/1MB)}} | Format-Table -AutoSize"
+
+  DiagDiskUsage:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: CloudOps-Diag-DiskUsage
+      DocumentType: Command
+      DocumentFormat: YAML
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: "Read-only: filesystem usage and largest directories."
+        mainSteps:
+          - action: aws:runShellScript
+            name: linux
+            precondition: {StringEquals: [platformType, Linux]}
+            inputs:
+              runCommand:
+                - "df -hP -x tmpfs -x devtmpfs"
+                - "df -iP -x tmpfs -x devtmpfs"
+                - "du -xh --max-depth=2 / 2>/dev/null | sort -rh | head -n 20"
+          - action: aws:runPowerShellScript
+            name: windows
+            precondition: {StringEquals: [platformType, Windows]}
+            inputs:
+              runCommand:
+                - "Get-PSDrive -PSProvider FileSystem | Select-Object Name,@{n='UsedGB';e={[math]::Round($_.Used/1GB,1)}},@{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}} | Format-Table -AutoSize"
+                - "Get-ChildItem C:\\ -Directory -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{Dir=$_.FullName; GB=[math]::Round(((Get-ChildItem $_.FullName -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum)/1GB,2)} } | Sort-Object GB -Descending | Select-Object -First 15 | Format-Table -AutoSize"
+
+  DiagServiceStatus:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: CloudOps-Diag-ServiceStatus
+      DocumentType: Command
+      DocumentFormat: YAML
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: "Read-only: prints running | stopped | failed | not-found for one service."
+        parameters:
+          ServiceName:
+            type: String
+            allowedPattern: "^[A-Za-z0-9_.@-]{1,64}$"
+        mainSteps:
+          - action: aws:runShellScript
+            name: linux
+            precondition: {StringEquals: [platformType, Linux]}
+            inputs:
+              runCommand:
+                - "svc='{{ ServiceName }}'"
+                - "if ! systemctl list-unit-files --type=service | grep -q \"^${svc}.service\"; then echo not-found; exit 0; fi"
+                - "state=$(systemctl is-active \"$svc\")"
+                - "case \"$state\" in active) echo running;; failed) echo failed;; *) echo stopped;; esac"
+                - "journalctl -u \"$svc\" -n 30 --no-pager 2>/dev/null"
+          - action: aws:runPowerShellScript
+            name: windows
+            precondition: {StringEquals: [platformType, Windows]}
+            inputs:
+              runCommand:
+                - "$s = Get-Service -Name '{{ ServiceName }}' -ErrorAction SilentlyContinue"
+                - "if (-not $s) { 'not-found'; exit 0 }"
+                - "if ($s.Status -eq 'Running') { 'running' } else { 'stopped' }"
+                - "Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Service Control Manager'} -MaxEvents 20 -ErrorAction SilentlyContinue | Where-Object { $_.Message -like '*{{ ServiceName }}*' } | Format-List TimeCreated,Message"
+
+  DiagRecentSystemLogs:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: CloudOps-Diag-RecentSystemLogs
+      DocumentType: Command
+      DocumentFormat: YAML
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: "Read-only: recent system log errors and warnings."
+        mainSteps:
+          - action: aws:runShellScript
+            name: linux
+            precondition: {StringEquals: [platformType, Linux]}
+            inputs:
+              runCommand:
+                - "journalctl -p warning -n 200 --no-pager 2>/dev/null || tail -n 200 /var/log/messages 2>/dev/null || tail -n 200 /var/log/syslog"
+                - "dmesg -T 2>/dev/null | grep -iE 'oom|killed process|i/o error|no space' | tail -n 30"
+          - action: aws:runPowerShellScript
+            name: windows
+            precondition: {StringEquals: [platformType, Windows]}
+            inputs:
+              runCommand:
+                - "Get-WinEvent -FilterHashtable @{LogName='System','Application'; Level=1,2,3} -MaxEvents 100 -ErrorAction SilentlyContinue | Format-Table TimeCreated,LogName,ProviderName,Id,Message -AutoSize -Wrap"
+
+  DiagConnectivity:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: CloudOps-Diag-Connectivity
+      DocumentType: Command
+      DocumentFormat: YAML
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: "Read-only: DNS lookup and TCP connect test from the instance."
+        parameters:
+          Host:
+            type: String
+            allowedPattern: "^[A-Za-z0-9.-]{1,253}$"
+          Port:
+            type: String
+            allowedPattern: "^[0-9]{1,5}$"
+        mainSteps:
+          - action: aws:runShellScript
+            name: linux
+            precondition: {StringEquals: [platformType, Linux]}
+            inputs:
+              runCommand:
+                - "getent hosts '{{ Host }}' || echo 'dns: no answer'"
+                - "timeout 5 bash -c '</dev/tcp/{{ Host }}/{{ Port }}' && echo 'tcp: open' || echo 'tcp: closed or filtered'"
+          - action: aws:runPowerShellScript
+            name: windows
+            precondition: {StringEquals: [platformType, Windows]}
+            inputs:
+              runCommand:
+                - "Resolve-DnsName '{{ Host }}' -ErrorAction SilentlyContinue | Format-Table -AutoSize"
+                - "Test-NetConnection -ComputerName '{{ Host }}' -Port {{ Port }} | Format-List ComputerName,RemotePort,TcpTestSucceeded"
+
+  FixRestartService:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: CloudOps-Fix-RestartService
+      DocumentType: Command
+      DocumentFormat: YAML
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: "Restart one allowlisted service. Executor only."
+        parameters:
+          ServiceName:
+            type: String
+            allowedValues: !Ref AllowedServices
+        mainSteps:
+          - action: aws:runShellScript
+            name: linux
+            precondition: {StringEquals: [platformType, Linux]}
+            inputs:
+              runCommand:
+                - "systemctl restart '{{ ServiceName }}'"
+                - "sleep 5; systemctl is-active '{{ ServiceName }}'"
+          - action: aws:runPowerShellScript
+            name: windows
+            precondition: {StringEquals: [platformType, Windows]}
+            inputs:
+              runCommand:
+                - "Restart-Service -Name '{{ ServiceName }}' -Force -ErrorAction Stop"
+                - "Start-Sleep -Seconds 5; (Get-Service -Name '{{ ServiceName }}').Status"
+
+  FixCleanupDisk:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: CloudOps-Fix-CleanupDisk
+      DocumentType: Command
+      DocumentFormat: YAML
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: "Delete files older than 7 days under a fixed, named path set. Executor only."
+        parameters:
+          PathSet:
+            type: String
+            allowedValues: [linux_logs, windows_temp]
+        mainSteps:
+          - action: aws:runShellScript
+            name: linux
+            precondition: {StringEquals: [platformType, Linux]}
+            inputs:
+              runCommand:
+                - "if [ '{{ PathSet }}' != 'linux_logs' ]; then echo 'path set not valid for Linux'; exit 1; fi"
+                - "df -hP /"
+                - "find /var/log -type f \\( -name '*.gz' -o -name '*.[0-9]' -o -name '*.old' \\) -mtime +7 -print -delete"
+                - "find /tmp /var/tmp -xdev -type f -mtime +7 -print -delete"
+                - "journalctl --vacuum-time=7d 2>/dev/null || true"
+                - "df -hP /"
+          - action: aws:runPowerShellScript
+            name: windows
+            precondition: {StringEquals: [platformType, Windows]}
+            inputs:
+              runCommand:
+                - "if ('{{ PathSet }}' -ne 'windows_temp') { 'path set not valid for Windows'; exit 1 }"
+                - "$cutoff = (Get-Date).AddDays(-7)"
+                - "foreach ($p in @('C:\\Windows\\Temp', 'C:\\Windows\\SoftwareDistribution\\Download')) { Get-ChildItem $p -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $cutoff } | Remove-Item -Force -ErrorAction SilentlyContinue }"
+                - "Get-PSDrive C | Select-Object @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}"
+
+  FixExtendFilesystem:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: CloudOps-Fix-ExtendFilesystem
+      DocumentType: Command
+      DocumentFormat: YAML
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: "Grow partition and filesystem after an EBS volume resize. Executor only."
+        parameters:
+          MountPoint:
+            type: String
+            default: "/"
+            allowedPattern: "^(/[A-Za-z0-9_./-]*|[A-Za-z])$"
+        mainSteps:
+          - action: aws:runShellScript
+            name: linux
+            precondition: {StringEquals: [platformType, Linux]}
+            inputs:
+              runCommand:
+                - "mp='{{ MountPoint }}'; src=$(findmnt -n -o SOURCE \"$mp\"); fstype=$(findmnt -n -o FSTYPE \"$mp\")"
+                - "disk=/dev/$(lsblk -no PKNAME \"$src\"); part=$(cat /sys/class/block/$(basename \"$src\")/partition 2>/dev/null || true)"
+                - "if [ -n \"$part\" ]; then growpart \"$disk\" \"$part\" || true; fi"
+                - "case \"$fstype\" in xfs) xfs_growfs \"$mp\";; ext*) resize2fs \"$src\";; *) echo \"unsupported fs $fstype\"; exit 1;; esac"
+                - "df -hP \"$mp\""
+          - action: aws:runPowerShellScript
+            name: windows
+            precondition: {StringEquals: [platformType, Windows]}
+            inputs:
+              runCommand:
+                - "$d = if ('{{ MountPoint }}' -match '^[A-Za-z]$') { '{{ MountPoint }}' } else { 'C' }"
+                - "Update-HostStorageCache"
+                - "$max = (Get-PartitionSupportedSize -DriveLetter $d).SizeMax"
+                - "Resize-Partition -DriveLetter $d -Size $max -ErrorAction Stop"
+                - "Get-PSDrive $d | Select-Object @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}"
