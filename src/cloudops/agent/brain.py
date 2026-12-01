@@ -19,6 +19,7 @@ from cloudops.tools.registry import TOOLS, ToolContext, ToolRefused, dispatch
 from cloudops.tools.resolve import ResolveResult
 
 MAX_INVALID_SUBMISSIONS = 2
+FORCE_SUBMIT_TURNS = 2  # last N turns require submit_result
 _STOP_GUARDS = {"max_tokens", "guardrail_intervened", "content_filtered"}
 REMINDER = "Call submit_result with your findings now. Do not reply in plain text."
 
@@ -144,13 +145,15 @@ class NovaBrain:
             config=Config(retries={"mode": "adaptive", "max_attempts": 6}, read_timeout=300))
         self._system = build_system_prompt()
 
-    def _request(self, messages: list[dict]) -> dict:
+    def _request(self, messages: list[dict], force_submit: bool = False) -> dict:
         system = [{"text": self._system}]
         if self.settings.prompt_cache:
             system.append({"cachePoint": {"type": "default"}})
         return self.client.converse(
             modelId=self.settings.model_id, system=system, messages=messages,
-            toolConfig={"tools": _tool_specs(), "toolChoice": {"auto": {}}},
+            # On the final turns, require submit_result so a wandering model still hands in what it found.
+            toolConfig={"tools": _tool_specs(),
+                        "toolChoice": {"tool": {"name": "submit_result"}} if force_submit else {"auto": {}}},
             inferenceConfig={"maxTokens": 8000, "temperature": 0})
 
     def investigate(self, incident, resolved, ctx, prior=None, caller_reply=None):
@@ -165,7 +168,7 @@ class NovaBrain:
 
         for turn in range(1, self.settings.max_agent_turns + 1):
             try:
-                resp = self._request(messages)
+                resp = self._request(messages, force_submit=self.settings.max_agent_turns - turn < FORCE_SUBMIT_TURNS)
             except ClientError as e:
                 code = e.response["Error"]["Code"]
                 return done(guard_result(f"Bedrock call failed: {code}", incident), f"error:{code}")

@@ -205,3 +205,13 @@ def test_prompt_says_ticket_wording_never_overrides_evidence():
     from cloudops.agent.prompts import build_system_prompt
     p = build_system_prompt()
     assert "regardless of the ticket wording" in p
+
+
+def test_final_turns_force_submit_result(settings, ctx, bedrock):
+    settings.max_agent_turns = 4
+    loop = msg(tool("p", "read_playbook", {"playbook_id": "ec2-instance-down"}))
+    r, t, rec = run(settings, ctx, bedrock, [loop, loop, msg(tool("y", "submit_result", good_result()))])
+    choices = [req["toolConfig"]["toolChoice"] for req in rec.requests]
+    assert choices[0] == {"auto": {}}
+    assert choices[-1] == {"tool": {"name": "submit_result"}}
+    assert r.outcome == "fix_proposed"
