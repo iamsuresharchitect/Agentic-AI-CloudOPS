@@ -59,3 +59,11 @@ def test_same_resource_found_twice_is_deduplicated(aws, settings):
     inst = make_instance(aws, BUILD_ACCT, "us-east-1", APP)
     r = resolve_resources(aws, settings, "billing", Environment.BUILD, [inst["InstanceId"]])
     assert len(r.resources) == 1
+
+
+def test_service_for_arn_handles_colon_style_resource_ids():
+    from cloudops.tools.resolve import _service_for_arn
+    assert _service_for_arn("arn:aws:rds:ap-south-1:111111111111:db:cloudops-drill-db") == "rds"
+    assert _service_for_arn("arn:aws:lambda:ap-south-1:111111111111:function:cloudops-drill-orders") == "lambda"
+    assert _service_for_arn("arn:aws:ec2:ap-south-1:111111111111:instance/i-1") == "ec2"
+    assert _service_for_arn("arn:aws:rds:ap-south-1:111111111111:subgrp:x") is None

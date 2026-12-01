@@ -99,7 +99,7 @@ def _tool_specs() -> list[dict]:
 # ---------- prompts ----------
 
 def initial_message(incident: Incident, resolved: ResolveResult, prior: AgentResult | None,
-                    caller_reply: str | None) -> str:
+                    caller_reply: str | None, sweep: list | None = None) -> str:
     parts = [
         "Investigate this incident.",
         "<ticket>\n" + json.dumps({
@@ -110,6 +110,10 @@ def initial_message(incident: Incident, resolved: ResolveResult, prior: AgentRes
         "Resources already found from the ticket (may be empty):\n<tool_output name=\"resolve_resources\">\n"
         + resolved.model_dump_json() + "\n</tool_output>",
     ]
+    if sweep:
+        parts.append("Health sweep (deterministic checks already run on these resources; start from any problem "
+                     "here):\n<tool_output name=\"health_sweep\">\n"
+                     + json.dumps([x.model_dump() for x in sweep], ensure_ascii=False) + "\n</tool_output>")
     if prior is not None:
         parts.append("Your earlier findings on this incident (state may have changed since):\n"
                      + prior.model_dump_json())
@@ -128,6 +132,11 @@ def guard_result(reason: str, incident: Incident) -> AgentResult:
 
 def parse_submission(data: dict, ctx: ToolContext) -> AgentResult:
     result = AgentResult.model_validate(data)
+    problems = [f"{x.check} on {x.resource_arn.rsplit('/', 1)[-1]}: {x.evidence}" for x in ctx.sweep
+                if x.result == "problem"]
+    if result.outcome.value == "no_issue_found" and problems:
+        raise ValueError("the health sweep found problems, so no_issue_found is not allowed: " + "; ".join(problems)
+                         + ". Propose a catalogue fix or use cannot_fix with a justification.")
     for a in result.proposed_actions:
         if a.target.account_id not in ctx.allowed_accounts:
             raise ValueError(f"target account {a.target.account_id} is not allowed for this incident")
@@ -158,7 +167,8 @@ class NovaBrain:
 
     def investigate(self, incident, resolved, ctx, prior=None, caller_reply=None):
         t = Transcript()
-        messages = [{"role": "user", "content": [{"text": initial_message(incident, resolved, prior, caller_reply)}]}]
+        messages = [{"role": "user", "content": [{"text": initial_message(incident, resolved, prior, caller_reply,
+                                                                           ctx.sweep)}]}]
         t.messages = messages
         invalid, reminded = 0, False
 

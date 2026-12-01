@@ -14,7 +14,7 @@ def _res(r) -> str:
     return f"{r.arn}" + (f" ({r.name})" if r.name else "")
 
 
-def findings(result: AgentResult, resolved: ResolveResult, transcript_key: str) -> str:
+def findings(result: AgentResult, resolved: ResolveResult, transcript_key: str, sweep: list | None = None) -> str:
     lines = [f"{HEAD} Investigation findings", f"Summary: {result.summary}",
              f"Environment: {result.environment.value if result.environment else 'unknown'}"]
     if result.resources:
@@ -23,6 +23,10 @@ def findings(result: AgentResult, resolved: ResolveResult, transcript_key: str) 
     if resolved.untagged:
         lines.append("Untagged resources found (please add Application and Environment tags):")
         lines += [f"  - {a}" for a in resolved.untagged]
+    if sweep:
+        lines.append("Health sweep (automatic checks):")
+        lines += [f"  - [{x.result.upper()}] {x.check} on {x.resource_arn.rsplit('/', 1)[-1]}: {x.evidence}"
+                  for x in sweep]
     if result.checks:
         lines.append("Checks:")
         lines += [f"  - [{c.result.upper()}] {c.name}: {c.evidence}" for c in result.checks]

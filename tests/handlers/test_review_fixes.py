@@ -164,3 +164,22 @@ def test_resolve_rejected_by_servicenow_hands_over_with_reason(env, monkeypatch)
     note = env.snow.notes[-1]
     assert "fix was applied and verified" in note and "Resolution code" in note
     assert env.snow.assignments[-1] == ("abc", None, "TechOPS Server Engineer Team")
+
+
+def test_investigate_runs_health_sweep_and_passes_it_to_the_brain(env, monkeypatch):
+    from cloudops.sweep import SweepFinding
+    import cloudops.handlers.investigate as inv
+    seen = {}
+    monkeypatch.setattr(inv, "health_sweep", lambda f, s, res: [SweepFinding(
+        resource_arn="arn:x", check="instance state", result="problem", evidence="stopped")])
+
+    class SpyBrain:
+        def investigate(self, incident, resolved, ctx, prior=None, caller_reply=None):
+            seen["sweep"] = ctx.sweep
+            from cloudops.agent.brain import Transcript
+            return result(), Transcript()
+    env.deps.brain = lambda: SpyBrain()
+    ev = start(env)
+    investigate.handler(ev, None)
+    assert seen["sweep"][0].evidence == "stopped"
+    assert "Health sweep" in env.snow.notes[-1] and "stopped" in env.snow.notes[-1]

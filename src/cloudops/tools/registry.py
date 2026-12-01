@@ -25,6 +25,7 @@ class ToolContext(BaseModel):
     factory: SessionFactory
     settings: Settings
     allowed_accounts: set[str]
+    sweep: list = []  # SweepFinding list from cloudops.sweep (deterministic pre-checks)
 
 
 TOOLS: list[dict] = []

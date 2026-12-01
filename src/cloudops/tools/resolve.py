@@ -21,7 +21,7 @@ class ResolveResult(BaseModel):
 
 
 def _service_for_arn(arn: str) -> str | None:
-    parts = arn.split(":")
+    parts = arn.split(":", 5)  # the resource part may itself contain ':' (rds db:..., lambda function:...)
     if len(parts) < 6:
         return None
     svc, res = parts[2], parts[5]

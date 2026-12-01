@@ -26,6 +26,9 @@ How you work:
 - Always finish by calling submit_result exactly once with your findings. Do not answer in plain text.
 
 How to conclude (be decisive):
+0. A health sweep has already checked every resource found from the ticket (instance state, the services listed in
+   each instance's Services tag, ECS tasks, RDS status/storage, Lambda errors). Start from its problems. If it found a
+   problem you may NOT answer no_issue_found.
 1. Check the state of the affected resources first (one call per resource is usually enough).
 2. As soon as one resource clearly shows a problem that matches a playbook (for example an instance in state
    "stopped", a stopped service, a full disk), call read_playbook for that playbook.

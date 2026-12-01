@@ -215,3 +215,22 @@ def test_final_turns_force_submit_result(settings, ctx, bedrock):
     assert choices[0] == {"auto": {}}
     assert choices[-1] == {"tool": {"name": "submit_result"}}
     assert r.outcome == "fix_proposed"
+
+
+def test_sweep_results_are_given_to_the_model_first(settings, ctx, bedrock):
+    from cloudops.sweep import SweepFinding
+    ctx.sweep = [SweepFinding(resource_arn=TARGET["arn"], check="service nginx", result="problem", evidence="stopped")]
+    r, t, rec = run(settings, ctx, bedrock, [msg(tool("y", "submit_result", good_result()))])
+    first = rec.requests[0]["messages"][0]["content"][0]["text"]
+    assert '<tool_output name="health_sweep">' in first and "service nginx" in first
+
+
+def test_no_issue_found_rejected_when_sweep_found_a_problem(settings, ctx, bedrock):
+    from cloudops.sweep import SweepFinding
+    ctx.sweep = [SweepFinding(resource_arn=TARGET["arn"], check="service nginx", result="problem", evidence="stopped")]
+    healthy = good_result(outcome="no_issue_found", proposed_actions=[], checks=[])
+    r, t, rec = run(settings, ctx, bedrock, [msg(tool("x", "submit_result", healthy)),
+                                             msg(tool("y", "submit_result", good_result()))])
+    err = rec.requests[1]["messages"][-1]["content"][0]["toolResult"]
+    assert err["status"] == "error" and "health sweep" in err["content"][0]["text"]
+    assert r.outcome == "fix_proposed"
