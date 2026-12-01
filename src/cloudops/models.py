@@ -100,4 +100,7 @@ class AgentResult(BaseModel):
             raise ValueError("cannot_fix requires justification_category and justification")
         if self.outcome == Outcome.NEEDS_INFO and not self.question:
             raise ValueError("needs_info requires a question")
+        if self.outcome == Outcome.NO_ISSUE_FOUND and any(c.result == "problem" for c in self.checks):
+            raise ValueError("no_issue_found is not allowed when a check found a problem: propose a fix from the "
+                             "catalogue, or use cannot_fix with a justification")
         return self

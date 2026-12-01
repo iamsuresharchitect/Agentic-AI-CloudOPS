@@ -199,3 +199,9 @@ def test_system_prompt_tells_agent_to_conclude():
     from cloudops.agent.prompts import build_system_prompt
     p = build_system_prompt()
     assert "As soon as" in p and "read_playbook" in p and "submit_result" in p
+
+
+def test_prompt_says_ticket_wording_never_overrides_evidence():
+    from cloudops.agent.prompts import build_system_prompt
+    p = build_system_prompt()
+    assert "regardless of the ticket wording" in p

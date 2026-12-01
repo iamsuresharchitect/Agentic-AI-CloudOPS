@@ -59,3 +59,16 @@ def test_actions_only_allowed_with_fix_proposed():
     with pytest.raises(ValidationError):
         AgentResult(**base_result(outcome="cannot_fix", justification_category="application_issue",
                                   justification="x", proposed_actions=[an_action()]))
+
+
+def test_no_issue_found_rejected_when_a_check_found_a_problem():
+    from cloudops.models import Check
+    with pytest.raises(ValidationError):
+        AgentResult(**base_result(outcome="no_issue_found",
+                                  checks=[Check(name="ec2 state", evidence="state=stopped", result="problem")]))
+
+
+def test_no_issue_found_allowed_when_all_checks_ok():
+    from cloudops.models import Check
+    AgentResult(**base_result(outcome="no_issue_found",
+                              checks=[Check(name="ec2 state", evidence="running", result="ok")]))
