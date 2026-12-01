@@ -47,7 +47,7 @@ The troubleshooting know-how lives in a version-controlled **playbook library** 
 - **Regions:** multiple — at least ap-southeast-1 (Singapore), ap-south-1 (Mumbai), us-east-1 (N. Virginia), eu-central-1 (Frankfurt), others possible. Region list must be configuration, not code.
 - **Services in scope:** EC2, ECS, EKS, RDS, Lambda, Bedrock, CI/CD pipelines.
 - **OS:** Linux and Windows (EC2 access via SSM; shell for Linux, PowerShell for Windows).
-- **AI model:** Claude via Amazon Bedrock (data stays inside AWS).
+- **AI model:** Amazon Nova via Amazon Bedrock for the PoC (data stays inside AWS). The model is configuration behind one interface, so another Bedrock model can be swapped in later without changing the rest of the system.
 - **Resource tagging:** resources are (or will be) tagged with `Application` and `Environment`; this is the primary way the agent finds what a ticket is about.
 - **ServiceNow work is part of this build**, done on a ServiceNow developer instance. The team does not know whether Flow Designer / IntegrationHub is licensed, so the ServiceNow side must work with Business Rules, Script Includes, UI Actions and Outbound REST Messages only (available on every instance, including developer instances).
 - **Hosting:** PoC runs in the Build (sandbox) account; the production deployment runs in the Dev/QA account.
@@ -57,7 +57,7 @@ The troubleshooting know-how lives in a version-controlled **playbook library** 
 | # | Approach | Trade-off |
 |---|---|---|
 | 1 | Bedrock Agents (managed) + Step Functions | Least code; less control over reasoning, harder to test, playbooks buried in prompts. |
-| **2** | **Own Python agent on Bedrock (Claude) + Step Functions workflow** | Full control of tools and steps, testable against past tickets, playbooks as reviewable files, vendor-neutral; more to build and own. |
+| **2** | **Own Python agent on Bedrock + Step Functions workflow** | Full control of tools and steps, testable against past tickets, playbooks as reviewable files, vendor-neutral; more to build and own. |
 | 3 | ServiceNow-native AI (Now Assist) calling AWS | Lives in ServiceNow, but needs licensing and has shallow AWS diagnostic depth — puts the brain in the wrong place. |
 
 **Chosen: Option 2** (by the user), because the core goal is to make troubleshooting knowledge durable and shared, which version-controlled playbooks and testable code do best.
@@ -72,7 +72,7 @@ ServiceNow incident created/updated (Infra category / assignment group)
    ▼
 Step Functions: one execution per incident
    1. Intake      – dedupe, parse ticket, resolve target resources & account
-   2. Investigate – agent loop (Claude on Bedrock + read-only tools + playbooks)
+   2. Investigate – agent loop (Amazon Nova on Bedrock + read-only tools + playbooks)
    3. Report      – post findings to ticket work notes
    4a. Fixable    – create ServiceNow approval for TechOPS with exact proposed action(s)
         └ wait (task token) for approve / reject / expire
@@ -85,7 +85,7 @@ Step Functions: one execution per incident
 ### 5.2 Components
 
 - **Intake (Lambda):** validates ServiceNow webhook (shared secret / mTLS), dedupes (one active execution per incident; repeat updates feed into it), starts Step Functions.
-- **Agent (Python, Lambda or Fargate task per step):** a tool-use loop against Claude on Bedrock (Converse API). It receives the ticket, environment, candidate resources, the playbook index, and the read-only toolset. It outputs a structured result (see 5.5).
+- **Agent (Python, Lambda or Fargate task per step):** a tool-use loop against Amazon Nova on Bedrock (Converse API). It receives the ticket, environment, candidate resources, the playbook index, and the read-only toolset. It outputs a structured result (see 5.5).
 - **Tools (read-only, always available):** CloudWatch metrics/alarms/logs (Logs Insights), EC2/ECS/EKS/RDS/Lambda describe & status APIs, ELB target health, Health Dashboard events, CloudTrail recent changes, CodePipeline/CodeDeploy recent deployments, Bedrock quota/throttle metrics, Service Quotas, and **SSM diagnostic commands** limited to a fixed set of custom read-only SSM documents (Linux + Windows variants: top processes, disk usage, service status, recent system/event logs, connectivity checks).
 - **Playbooks:** Markdown files in the repo (`playbooks/<service>/<issue>.md`) describing symptoms, checks, likely causes, recommended actions, and when to stop. The agent loads relevant playbooks by index; it may reason beyond them but must cite evidence.
 - **Action catalogue:** a fixed list of typed remediation actions, each with parameter schema, risk level, pre-checks, rollback note, and verification checks. Day-one catalogue:
@@ -166,7 +166,8 @@ Uses only Business Rules, Script Includes, UI Actions, Outbound REST Messages, a
 ## 6. Decided vs. builder's calls
 
 **Decided with the user**
-- Option 2: own Python agent + Step Functions, Claude on Bedrock.
+- Option 2: own Python agent + Step Functions on Bedrock.
+- Amazon Nova is the model for the PoC (decided 2026-12-01, replacing the earlier Claude assumption).
 - ServiceNow is the sole interface; TechOPS Server Engineer Team is the sole approver, same in all environments; no CR creation.
 - Accounts: Build, Dev/QA, Prod. Services: EC2, ECS/EKS, RDS, Lambda, Bedrock, CI/CD. Linux + Windows.
 - Basic infra auto-fix; app-level issues get justification + handover.
@@ -192,12 +193,12 @@ Uses only Business Rules, Script Includes, UI Actions, Outbound REST Messages, a
 
 **Left to the builder**
 - IaC tool (CDK vs Terraform), repo layout, test framework.
-- Lambda vs Fargate per step; exact Bedrock Claude model ID (configurable).
+- Lambda vs Fargate per step; exact Nova model ID / inference profile (configurable; default Nova 2 Lite).
 - Initial playbook set and wording; work-note formatting.
 - Observability of the agent itself (metrics, dashboards, cost tracking).
 - Evaluation harness (replay past tickets / fault injection in Build account).
 
-- Which AWS region hosts the agent stack and which Bedrock region/inference profile serves Claude (Claude availability; keep within the hosting region where possible).
+- Which AWS region hosts the agent stack and which Bedrock region/inference profile serves Nova (keep within the hosting region's geography where possible).
 - How to verify each in-scope EC2 is SSM-managed (inventory report as an early PoC task).
 
 ## 7. Open questions
