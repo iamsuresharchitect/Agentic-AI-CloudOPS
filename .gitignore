@@ -6,3 +6,9 @@ __pycache__/
 cdk.out/
 *.egg-info/
 config/settings.json
+build/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+terraform/**/.build/

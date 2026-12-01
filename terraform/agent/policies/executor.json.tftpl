@@ -1,0 +1,9 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {"Sid": "State", "Effect": "Allow", "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"], "Resource": "${table_arn}"},
+    {"Sid": "Secrets", "Effect": "Allow", "Action": "secretsmanager:GetSecretValue", "Resource": ${jsonencode(secret_arns)}},
+    {"Sid": "KillSwitch", "Effect": "Allow", "Action": "ssm:GetParameter", "Resource": "${kill_switch_arn}"},
+    {"Sid": "AssumeReadAndFixInTargets", "Effect": "Allow", "Action": "sts:AssumeRole", "Resource": ${jsonencode(concat(readonly_role_arns, fix_role_arns))}}
+  ]
+}

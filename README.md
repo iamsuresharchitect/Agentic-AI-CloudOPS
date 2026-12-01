@@ -41,7 +41,9 @@ Safety is built into the structure, not just the prompt:
 | `src/cloudops/actions/` | Action catalogue: precheck / execute / verify per action |
 | `src/cloudops/handlers/` | Lambda entry points (intake, investigate, ask_caller, request_approval, approval_callback, mark_expired, execute, closeout) |
 | `src/cloudops/snow/` | ServiceNow client and work-note rendering |
-| `infra/` | CDK agent stack + Step Functions definition; `infra/target/` CloudFormation for target accounts |
+| `terraform/agent/` | Agent account: API + WAF, Lambdas, Step Functions (`state_machine.asl.json.tftpl`), DynamoDB, S3, secrets, kill switch |
+| `terraform/target/` | Each target account: `CloudOpsAgentReadOnly` / `CloudOpsAgentFix` roles, SSM documents (per region) |
+| `terraform/drill/` | Build-account fault-drill resources |
 | `servicenow/` | Script Include, Business Rule, UI Actions, `INSTALL.md` |
 | `docs/fault-drills.md` | Build-account drills to validate the agent |
 
@@ -54,33 +56,48 @@ pytest -q
 ```
 
 The tests use moto, botocore stubs, an in-memory ServiceNow, and a local runner that walks the same transitions as
-the state machine (`tests/e2e/local_runner.py`). CDK tests need Node.js.
+the state machine (`tests/e2e/local_runner.py`). Infrastructure tests render the Terraform templates with
+`terraform console` (skipped if Terraform is not installed).
 
 ## Deploy the PoC (Build / sandbox account)
 
-1. **Config:** copy `config/settings.example.json` to `config/settings.json` and fill in account ids, regions, the
-   ServiceNow URL, allowlists and the model. The default is `us.amazon.nova-2-lite-v1:0` in `us-east-1`.
-2. **Bedrock:** enable model access for the chosen Nova model in the Bedrock console.
-3. **Agent stack** (in the Build account for the PoC):
+Prerequisites: AWS CLI profile with admin rights in the sandbox account, Terraform ≥ 1.6, Python 3.12.
+
+1. **Config** — copy `config/settings.example.json` to `config/settings.json` (git-ignored) and fill in account ids,
+   regions, ServiceNow URL, allowlists and model (from Mumbai: `global.amazon.nova-2-lite-v1:0`, `bedrock_region`
+   `ap-south-1`).
+2. **Model check** — `AWS_PROFILE=<profile> CLOUDOPS_CONFIG=config/settings.json python -m cloudops.agent.brain --smoke`
+3. **Build the Lambda bundle** — `bash scripts/build_lambda.sh` (Linux wheels into `build/lambda`).
+4. **Target roles + SSM documents** (in each target account; IAM once, documents per region):
    ```bash
-   bash infra/scripts/build_lambda.sh
-   npx cdk deploy --app "python infra/app.py" -c servicenow_egress_cidrs=<snow-egress-cidr> -c settings=config/settings.json
+   cd terraform/target
+   terraform init
+   terraform workspace select -or-create ap-south-1
+   terraform apply -var region=ap-south-1 -var agent_account_id=<agent-account> -var 'allowed_services=["nginx","httpd","W3SVC"]'
+   # more regions: new workspace per region with -var create_roles=false
    ```
-   Put the ServiceNow OAuth client into secret `cloudops/servicenow` as `{"client_id": "...", "client_secret": "..."}`.
-4. **Target account(s):**
-   `bash infra/scripts/deploy_targets.sh <profile> <agent-account-id> "nginx,httpd,W3SVC" us-east-1 ap-southeast-1 ...`
-5. **ServiceNow:** follow [`servicenow/INSTALL.md`](servicenow/INSTALL.md), then run `scripts/snow_smoke.py`.
-6. **Model check:** `CLOUDOPS_CONFIG=config/settings.json python -m cloudops.agent.brain --smoke`
-7. **Drills:** follow [`docs/fault-drills.md`](docs/fault-drills.md) with execution disabled, then enable it:
-   `aws ssm put-parameter --name /cloudops/execution_enabled --value true --overwrite`.
+5. **Agent stack**:
+   ```bash
+   cd terraform/agent
+   terraform init
+   terraform apply -var region=ap-south-1 -var settings_file=../../config/settings.json      -var 'servicenow_egress_cidrs=["<snow-egress-ip>/32"]'
+   ```
+   Then put the ServiceNow OAuth client into secret `cloudops/servicenow` as `{"client_id": "...", "client_secret": "..."}`.
+   The outputs give the intake/approval URLs for ServiceNow.
+6. **ServiceNow** — follow [`servicenow/INSTALL.md`](servicenow/INSTALL.md), then run `scripts/snow_smoke.py`.
+7. **Drills** — [`docs/fault-drills.md`](docs/fault-drills.md) with execution disabled, then enable it:
+   `aws ssm put-parameter --name /cloudops/execution_enabled --value true --overwrite`
+   (Terraform ignores later changes to this value, so re-applying never flips it back.)
+
+Terraform state is local (git-ignored) for the sandbox PoC; use an S3 backend with locking before team use.
 
 ## Extend it
 
 - **New know-how:** add a playbook in `src/cloudops/playbooks/library/` (front matter + the four sections). The
   tests enforce the format and that every referenced action exists.
 - **New fix:** add an `ActionSpec` (params model, precheck, execute, verify, impact, rollback) in
-  `src/cloudops/actions/`. Add its IAM permission to `infra/target/roles.yaml`, and an SSM document if it runs on a
-  host.
+  `src/cloudops/actions/`. Add its IAM permission to `terraform/target/policies/fix-catalogue.json.tftpl`, and an SSM
+  document in `terraform/target/documents/` if it runs on a host.
 - **Different model:** change `model_id` in config. Only `src/cloudops/agent/brain.py` knows which Bedrock model
   runs.
 

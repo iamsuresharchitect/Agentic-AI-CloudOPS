@@ -4,8 +4,9 @@ Run these after deploying the agent to the Build account. They prove the full lo
 Prod. Deploy the drill resources first:
 
 ```bash
-aws cloudformation deploy --stack-name cloudops-drill --template-file infra/target/fault-drill-instances.yaml \
-  --capabilities CAPABILITY_IAM --parameter-overrides VpcId=vpc-... SubnetIds=subnet-a,subnet-b DbPassword='...'
+cd terraform/drill
+terraform init
+terraform apply -var region=ap-south-1 -var vpc_id=vpc-... -var 'subnet_ids=["subnet-a","subnet-b"]' -var db_password='...'
 ```
 
 For every drill, raise a ServiceNow incident with **Category = Infrastructure, Application = cloudops-drill,

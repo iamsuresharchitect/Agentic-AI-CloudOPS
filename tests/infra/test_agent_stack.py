@@ -1,114 +1,118 @@
-import json
+import re
 
 import pytest
 
-aws_cdk = pytest.importorskip("aws_cdk")
-from aws_cdk import App  # noqa: E402
-from aws_cdk.assertions import Match, Template  # noqa: E402
+from tests.infra.conftest import TF
 
-from infra.agent_stack import AgentStack  # noqa: E402
+A = TF / "agent"
+FN = {k: f"arn:aws:lambda:ap-south-1:111111111111:function:cloudops-{k}" for k in (
+    "intake", "approval_callback", "investigate", "ask_caller", "request_approval", "mark_expired", "closeout",
+    "execution_failed", "execute")}
+MODES = ["resolve", "handover", "rejected", "expired_final", "verify_failed", "blocked", "no_answer", "yielded", "error"]
+
+
+def tf(name):
+    return (A / name).read_text(encoding="utf-8")
 
 
 @pytest.fixture(scope="module")
-def template(request):
-    settings = {
-        "accounts": {"Build": "111111111111", "Dev": "222222222222", "QA": "222222222222", "Prod": "333333333333"},
-        "regions": ["us-east-1"], "snow_instance_url": "https://dev0.service-now.com",
-        "allowed_services": ["nginx"], "allowed_instance_types": ["t3.small"],
-        "cleanup_path_sets": {"linux_logs": []}}
-    app = App(context={"servicenow_egress_cidrs": "203.0.113.0/24"})
-    stack = AgentStack(app, "CloudOpsAgent", settings=settings, code_path="src",
-                       env={"account": "111111111111", "region": "us-east-1"})
-    return Template.from_stack(stack)
+def asl(render_json):
+    return render_json(A / "state_machine.asl.json.tftpl", {
+        "fn": FN, "approval_ttl_seconds": 14400, "clarification_timeout_seconds": 7200, "closeout_modes": MODES})
 
 
-def _functions(t):
-    return t.find_resources("AWS::Lambda::Function")
+# ---------- workflow ----------
+
+def test_workflow_graph_is_valid(asl):
+    states = asl["States"]
+    targets = {asl["StartAt"]}
+    for s in states.values():
+        targets |= {s.get("Next"), s.get("Default")} | {c["Next"] for c in s.get("Choices", []) + s.get("Catch", [])}
+    targets.discard(None)
+    assert targets <= set(states), targets - set(states)
+    assert set(states) - targets == set(), "unreachable states"
 
 
-def test_only_execute_lambda_uses_executor_role(template):
-    roles = template.find_resources("AWS::IAM::Role")
-    executor = [k for k, r in roles.items() if r["Properties"].get("RoleName") == "CloudOpsExecutorRole"]
-    assert len(executor) == 1
-    users = [f["Properties"]["Handler"] for f in _functions(template).values()
-             if f["Properties"]["Role"] == {"Fn::GetAtt": [executor[0], "Arn"]}]
-    assert users == ["cloudops.handlers.execute.handler"]
+def test_execute_is_never_retried(asl):
+    assert "Retry" not in asl["States"]["Execute"]
+    assert asl["States"]["Execute"]["Resource"] == FN["execute"]
 
 
-def test_kill_switch_defaults_off(template):
-    template.has_resource_properties("AWS::SSM::Parameter", {"Name": "/cloudops/execution_enabled", "Value": "false"})
+def test_approval_waits_for_token_with_ttl(asl):
+    s = asl["States"]["RequestApproval"]
+    assert s["Resource"] == "arn:aws:states:::lambda:invoke.waitForTaskToken" and s["TimeoutSeconds"] == 14400
+    assert {tuple(c["ErrorEquals"]): c["Next"] for c in s["Catch"]}[("States.Timeout",)] == "ReInvestigateOnce?"
 
 
-def test_state_machine_approval_waits_for_token_with_ttl(template):
-    sm = next(iter(template.find_resources("AWS::StepFunctions::StateMachine").values()))
-    definition = json.dumps(sm["Properties"]["DefinitionString"])
-    assert "lambda:invoke.waitForTaskToken" in definition
-    assert '\\"TimeoutSeconds\\":14400' in definition  # 240 minutes
-    assert '\\"TimeoutSeconds\\":7200' in definition   # clarification 120 minutes
-    assert "Yielded" in definition and "States.Timeout" in definition
+def test_unanswered_question_closes_out_with_reason(asl):
+    s = asl["States"]["AskCaller"]
+    assert s["TimeoutSeconds"] == 7200
+    assert {tuple(c["ErrorEquals"]): c["Next"] for c in s["Catch"]}[("States.Timeout",)] == "Closeout_no_answer"
 
 
-def test_waf_attached_to_api(template):
-    template.resource_count_is("AWS::WAFv2::WebACLAssociation", 1)
-    template.has_resource_properties("AWS::WAFv2::IPSet", {"Addresses": ["203.0.113.0/24"]})
-    template.has_resource_properties("AWS::WAFv2::WebACL", {"DefaultAction": {"Block": {}}})
+def test_blocked_execution_has_its_own_closeout(asl):
+    c = asl["States"]["Verified?"]
+    assert {x["Next"] for x in c["Choices"]} | {c["Default"]} == {"Closeout_resolve", "Closeout_blocked",
+                                                                   "Closeout_verify_failed"}
 
 
-def test_bedrock_only_for_agent_role(template):
-    policies = template.find_resources("AWS::IAM::Policy")
-    holders = [p["Properties"]["Roles"] for p in policies.values() if "bedrock:InvokeModel" in json.dumps(p)]
-    assert len(holders) == 1 and "Executor" not in json.dumps(holders)
+def test_closeouts_retry_and_carry_mode(asl):
+    for mode in MODES:
+        s = asl["States"][f"Closeout_{mode}"]
+        assert s["Parameters"]["mode"] == mode and s.get("End") is True
+        assert any("States.ALL" in r["ErrorEquals"] for r in s["Retry"])
+    assert asl["States"]["Closeout_error"]["Parameters"]["error.$"] == "$.error"
 
 
-def test_agent_role_cannot_assume_fix_role(template):
-    for p in template.find_resources("AWS::IAM::Policy").values():
-        doc = json.dumps(p)
-        if "CloudOpsAgentFix" in doc:
-            assert "Executor" in json.dumps(p["Properties"]["Roles"])
+def test_yield_is_caught_on_every_working_task(asl):
+    for name in ("Investigate", "AskCaller", "RequestApproval", "MarkExpired", "Execute"):
+        assert any(c["ErrorEquals"] == ["Yielded"] for c in asl["States"][name]["Catch"]), name
 
 
-def test_transcript_bucket_blocks_public_and_encrypts(template):
-    template.has_resource_properties("AWS::S3::Bucket", {
-        "PublicAccessBlockConfiguration": Match.object_like({"BlockPublicAcls": True}),
-        "BucketEncryption": Match.any_value()})
+# ---------- IAM / roles ----------
+
+def test_only_execute_lambda_uses_executor_role():
+    block = re.search(r"functions = \{(.*?)\n  \}", tf("main.tf"), re.S).group(1)
+    executor = re.findall(r'(\w+)\s*=\s*\{\s*role = "executor"', block)
+    assert executor == ["execute"]
+    assert 'each.value.role == "executor" ? aws_iam_role.executor.arn : aws_iam_role.agent.arn' in tf("lambda.tf")
 
 
-def test_api_has_intake_and_approval_routes(template):
-    paths = {r["Properties"]["PathPart"] for r in template.find_resources("AWS::ApiGateway::Resource").values()}
-    assert paths == {"intake", "approval"}
+def test_bedrock_only_in_agent_policy_and_agent_cannot_assume_fix_role():
+    agent, executor = (A / "policies/agent.json.tftpl").read_text(), (A / "policies/executor.json.tftpl").read_text()
+    assert "bedrock:InvokeModel" in agent and "bedrock" not in executor
+    assert "fix_role_arns" not in agent and "fix_role_arns" in executor
 
 
-def _states(template):
-    sm = next(iter(template.find_resources("AWS::StepFunctions::StateMachine").values()))
-    parts = sm["Properties"]["DefinitionString"]["Fn::Join"][1]
-    text = "".join(p if isinstance(p, str) else "X" for p in parts)
-    return json.loads(text)["States"]
+def test_kill_switch_defaults_off_and_is_not_reverted_by_terraform():
+    block = re.search(r'resource "aws_ssm_parameter" "kill_switch" \{(.*?)\n\}', tf("main.tf"), re.S).group(1)
+    assert 'value       = "false"' in block and "ignore_changes = [value]" in block
 
 
-def test_execute_is_never_retried(template):
-    assert "Retry" not in _states(template)["Execute"]
+def test_state_machine_arn_not_a_reference_to_avoid_cycles():
+    assert 'state_machine_arn = "arn:aws:states:${var.region}' in tf("main.tf")
 
 
-def test_blocked_execution_has_its_own_closeout(template):
-    choice = _states(template)["Verified?"]
-    targets = {c["Next"] for c in choice["Choices"]} | {choice["Default"]}
-    assert {"Closeout_resolve", "Closeout_blocked", "Closeout_verify_failed"} == targets
+# ---------- edge ----------
+
+def test_waf_blocks_by_default_and_allows_servicenow_only():
+    api = tf("api.tf")
+    assert re.search(r"default_action \{\s*block \{\}", api)
+    assert "addresses          = var.servicenow_egress_cidrs" in api
+    assert "aws_wafv2_web_acl_association" in api
 
 
-def test_unanswered_question_closes_out_with_reason(template):
-    catches = {tuple(c["ErrorEquals"]): c["Next"] for c in _states(template)["AskCaller"]["Catch"]}
-    assert catches[("States.Timeout",)] == "Closeout_no_answer"
+def test_api_has_intake_and_approval_routes():
+    assert 'routes = { intake = "intake", approval = "approval_callback" }' in tf("api.tf")
 
 
-def test_closeouts_retry(template):
-    for name, s in _states(template).items():
-        if name.startswith("Closeout_"):
-            assert any("States.ALL" in r["ErrorEquals"] for r in s.get("Retry", [])), name
+def test_failed_executions_are_handed_over():
+    wf = tf("workflow.tf")
+    assert 'status          = ["FAILED", "TIMED_OUT", "ABORTED"]' in wf
+    assert 'aws_lambda_function.fn["execution_failed"].arn' in wf
 
 
-def test_failed_executions_are_handed_over(template):
-    template.has_resource_properties("AWS::Events::Rule", {"EventPattern": Match.object_like({
-        "source": ["aws.states"],
-        "detail": Match.object_like({"status": ["FAILED", "TIMED_OUT", "ABORTED"]})})})
-    handlers = [f["Properties"]["Handler"] for f in _functions(template).values()]
-    assert "cloudops.handlers.execution_failed.handler" in handlers
+def test_transcripts_private_encrypted_and_tls_only():
+    main = tf("main.tf")
+    for needle in ("block_public_acls       = true", 'sse_algorithm = "AES256"', '"aws:SecureTransport" = "false"'):
+        assert needle in main

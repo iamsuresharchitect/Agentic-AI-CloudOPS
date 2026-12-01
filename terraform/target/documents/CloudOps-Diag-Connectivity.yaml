@@ -1,0 +1,30 @@
+schemaVersion: '2.2'
+description: 'Read-only: DNS lookup and TCP connect test from the instance.'
+parameters:
+  Host:
+    type: String
+    allowedPattern: ^[A-Za-z0-9.-]{1,253}$
+  Port:
+    type: String
+    allowedPattern: ^[0-9]{1,5}$
+mainSteps:
+- action: aws:runShellScript
+  name: linux
+  precondition:
+    StringEquals:
+    - platformType
+    - Linux
+  inputs:
+    runCommand:
+    - 'getent hosts ''{{ Host }}'' || echo ''dns: no answer'''
+    - 'timeout 5 bash -c ''</dev/tcp/{{ Host }}/{{ Port }}'' && echo ''tcp: open'' || echo ''tcp: closed or filtered'''
+- action: aws:runPowerShellScript
+  name: windows
+  precondition:
+    StringEquals:
+    - platformType
+    - Windows
+  inputs:
+    runCommand:
+    - Resolve-DnsName '{{ Host }}' -ErrorAction SilentlyContinue | Format-Table -AutoSize
+    - Test-NetConnection -ComputerName '{{ Host }}' -Port {{ Port }} | Format-List ComputerName,RemotePort,TcpTestSucceeded

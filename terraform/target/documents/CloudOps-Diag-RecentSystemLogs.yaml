@@ -1,0 +1,22 @@
+schemaVersion: '2.2'
+description: 'Read-only: recent system log errors and warnings.'
+mainSteps:
+- action: aws:runShellScript
+  name: linux
+  precondition:
+    StringEquals:
+    - platformType
+    - Linux
+  inputs:
+    runCommand:
+    - journalctl -p warning -n 200 --no-pager 2>/dev/null || tail -n 200 /var/log/messages 2>/dev/null || tail -n 200 /var/log/syslog
+    - dmesg -T 2>/dev/null | grep -iE 'oom|killed process|i/o error|no space' | tail -n 30
+- action: aws:runPowerShellScript
+  name: windows
+  precondition:
+    StringEquals:
+    - platformType
+    - Windows
+  inputs:
+    runCommand:
+    - Get-WinEvent -FilterHashtable @{LogName='System','Application'; Level=1,2,3} -MaxEvents 100 -ErrorAction SilentlyContinue | Format-Table TimeCreated,LogName,ProviderName,Id,Message -AutoSize -Wrap

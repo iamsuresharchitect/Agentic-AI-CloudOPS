@@ -1,0 +1,12 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {"Sid": "State", "Effect": "Allow", "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"], "Resource": "${table_arn}"},
+    {"Sid": "Transcripts", "Effect": "Allow", "Action": "s3:PutObject", "Resource": "${bucket_arn}/*"},
+    {"Sid": "Secrets", "Effect": "Allow", "Action": "secretsmanager:GetSecretValue", "Resource": ${jsonencode(secret_arns)}},
+    {"Sid": "AssumeReadOnlyInTargets", "Effect": "Allow", "Action": "sts:AssumeRole", "Resource": ${jsonencode(readonly_role_arns)}},
+    {"Sid": "Nova", "Effect": "Allow", "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"], "Resource": ${jsonencode(bedrock_arns)}},
+    {"Sid": "StartWorkflow", "Effect": "Allow", "Action": "states:StartExecution", "Resource": "${state_machine_arn}"},
+    {"Sid": "ResumeWorkflow", "Effect": "Allow", "Action": ["states:SendTaskSuccess", "states:SendTaskFailure", "states:SendTaskHeartbeat"], "Resource": "*"}
+  ]
+}

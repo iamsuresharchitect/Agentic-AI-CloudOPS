@@ -1,0 +1,34 @@
+schemaVersion: '2.2'
+description: Grow partition and filesystem after an EBS volume resize. Executor only.
+parameters:
+  MountPoint:
+    type: String
+    default: /
+    allowedPattern: ^(/[A-Za-z0-9_./-]*|[A-Za-z])$
+mainSteps:
+- action: aws:runShellScript
+  name: linux
+  precondition:
+    StringEquals:
+    - platformType
+    - Linux
+  inputs:
+    runCommand:
+    - mp='{{ MountPoint }}'; src=$(findmnt -n -o SOURCE "$mp"); fstype=$(findmnt -n -o FSTYPE "$mp")
+    - disk=/dev/$(lsblk -no PKNAME "$src"); part=$(cat /sys/class/block/$(basename "$src")/partition 2>/dev/null || true)
+    - if [ -n "$part" ]; then growpart "$disk" "$part" || true; fi
+    - case "$fstype" in xfs) xfs_growfs "$mp";; ext*) resize2fs "$src";; *) echo "unsupported fs $fstype"; exit 1;; esac
+    - df -hP "$mp"
+- action: aws:runPowerShellScript
+  name: windows
+  precondition:
+    StringEquals:
+    - platformType
+    - Windows
+  inputs:
+    runCommand:
+    - $d = if ('{{ MountPoint }}' -match '^[A-Za-z]$') { '{{ MountPoint }}' } else { 'C' }
+    - Update-HostStorageCache
+    - $max = (Get-PartitionSupportedSize -DriveLetter $d).SizeMax
+    - Resize-Partition -DriveLetter $d -Size $max -ErrorAction Stop
+    - Get-PSDrive $d | Select-Object @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}

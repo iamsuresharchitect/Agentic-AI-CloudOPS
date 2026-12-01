@@ -1,0 +1,108 @@
+{
+  "Comment": "CloudOps incident workflow: investigate -> (ask | hand over | approve -> execute) -> close out",
+  "StartAt": "Investigate",
+  "States": {
+    "Investigate": {
+      "Type": "Task",
+      "Resource": "${fn.investigate}",
+      "Retry": [{"ErrorEquals": ["Lambda.ClientExecutionTimeoutException", "Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException"], "IntervalSeconds": 2, "MaxAttempts": 6, "BackoffRate": 2}],
+      "Catch": [
+        {"ErrorEquals": ["Yielded"], "ResultPath": "$.error", "Next": "Closeout_yielded"},
+        {"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Closeout_error"}
+      ],
+      "Next": "Outcome?"
+    },
+    "Outcome?": {
+      "Type": "Choice",
+      "Choices": [
+        {"Variable": "$.outcome", "StringEquals": "needs_info", "Next": "AskCaller"},
+        {"Variable": "$.outcome", "StringEquals": "fix_proposed", "Next": "RequestApproval"}
+      ],
+      "Default": "Closeout_handover"
+    },
+    "AskCaller": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+      "Parameters": {
+        "FunctionName": "${fn.ask_caller}",
+        "Payload": {"incident_sys_id.$": "$.incident_sys_id", "execution_name.$": "$.execution_name", "task_token.$": "$$.Task.Token"}
+      },
+      "TimeoutSeconds": ${clarification_timeout_seconds},
+      "ResultPath": "$.reply",
+      "Catch": [
+        {"ErrorEquals": ["Yielded"], "ResultPath": "$.error", "Next": "Closeout_yielded"},
+        {"ErrorEquals": ["States.Timeout"], "ResultPath": "$.error", "Next": "Closeout_no_answer"},
+        {"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Closeout_error"}
+      ],
+      "Next": "WithCallerReply"
+    },
+    "WithCallerReply": {
+      "Type": "Pass",
+      "Parameters": {"incident_sys_id.$": "$.incident_sys_id", "execution_name.$": "$.execution_name", "caller_reply.$": "$.reply.caller_reply", "attempts.$": "$.attempts"},
+      "Next": "Investigate"
+    },
+    "RequestApproval": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+      "Parameters": {
+        "FunctionName": "${fn.request_approval}",
+        "Payload": {"incident_sys_id.$": "$.incident_sys_id", "execution_name.$": "$.execution_name", "task_token.$": "$$.Task.Token"}
+      },
+      "TimeoutSeconds": ${approval_ttl_seconds},
+      "ResultPath": "$.approval",
+      "Catch": [
+        {"ErrorEquals": ["Yielded"], "ResultPath": "$.error", "Next": "Closeout_yielded"},
+        {"ErrorEquals": ["States.Timeout"], "ResultPath": "$.error", "Next": "ReInvestigateOnce?"},
+        {"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Closeout_error"}
+      ],
+      "Next": "Approved?"
+    },
+    "ReInvestigateOnce?": {
+      "Type": "Choice",
+      "Choices": [{"Variable": "$.attempts", "NumericLessThan": 2, "Next": "MarkExpired"}],
+      "Default": "Closeout_expired_final"
+    },
+    "MarkExpired": {
+      "Type": "Task",
+      "Resource": "${fn.mark_expired}",
+      "Retry": [{"ErrorEquals": ["Lambda.ClientExecutionTimeoutException", "Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException"], "IntervalSeconds": 2, "MaxAttempts": 6, "BackoffRate": 2}],
+      "Catch": [
+        {"ErrorEquals": ["Yielded"], "ResultPath": "$.error", "Next": "Closeout_yielded"},
+        {"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Closeout_error"}
+      ],
+      "Next": "Investigate"
+    },
+    "Approved?": {
+      "Type": "Choice",
+      "Choices": [{"Variable": "$.approval.decision", "StringEquals": "approved", "Next": "Execute"}],
+      "Default": "Closeout_rejected"
+    },
+    "Execute": {
+      "Comment": "Never retried: an approved change runs at most once.",
+      "Type": "Task",
+      "Resource": "${fn.execute}",
+      "Catch": [
+        {"ErrorEquals": ["Yielded"], "ResultPath": "$.error", "Next": "Closeout_yielded"},
+        {"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Closeout_error"}
+      ],
+      "Next": "Verified?"
+    },
+    "Verified?": {
+      "Type": "Choice",
+      "Choices": [
+        {"Variable": "$.ok", "BooleanEquals": true, "Next": "Closeout_resolve"},
+        {"Variable": "$.stage", "StringEquals": "blocked", "Next": "Closeout_blocked"}
+      ],
+      "Default": "Closeout_verify_failed"
+    },
+%{ for i, mode in closeout_modes ~}
+    "Closeout_${mode}": {
+      "Type": "Task",
+      "Resource": "${fn.closeout}",
+      "Parameters": {"incident_sys_id.$": "$.incident_sys_id", "execution_name.$": "$.execution_name", "mode": "${mode}"%{ if mode == "error" }, "error.$": "$.error"%{ endif }},
+      "Retry": [{"ErrorEquals": ["States.ALL"], "IntervalSeconds": 10, "MaxAttempts": 4, "BackoffRate": 2}],
+      "End": true
+    }%{ if i < length(closeout_modes) - 1 },%{ endif }
+%{ endfor ~}
+  }
+}

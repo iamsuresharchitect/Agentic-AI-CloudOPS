@@ -55,8 +55,8 @@ Add the table as a related list on the incident form (Configure → Related List
 
 | Name | Type | Value |
 |---|---|---|
-| x_cloudops.intake_url | string | `https://<api-id>.execute-api.<region>.amazonaws.com/v1/intake` (CDK output) |
-| x_cloudops.approval_url | string | `https://<api-id>.execute-api.<region>.amazonaws.com/v1/approval` |
+| x_cloudops.intake_url | string | `terraform output -raw intake_url` (run in `terraform/agent`) |
+| x_cloudops.approval_url | string | `terraform output -raw approval_url` |
 | x_cloudops.hmac_secret | string, Read roles: admin | value of AWS secret `cloudops/hmac` |
 | x_cloudops.techops_group | string | `TechOPS Server Engineer Team` |
 | x_cloudops.trigger_category | string | `Infrastructure` |
@@ -75,8 +75,8 @@ Add the table as a related list on the incident form (Configure → Related List
 ## 7. Network
 
 Find your instance's outbound IP ranges (ServiceNow support article "IP addresses for outbound connections", or
-your account team) and pass them to the AWS deploy as `-c servicenow_egress_cidrs=<cidr>,<cidr>`; the API WAF blocks
-everything else.
+your account team) and pass them to the agent deploy as `-var 'servicenow_egress_cidrs=["<cidr>/32"]'`; the API WAF
+blocks everything else.
 
 ## 8. Verify
 

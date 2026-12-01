@@ -1,4 +1,4 @@
-"""Walks the same transitions as infra/state_machine.py, calling the Lambda handlers in-process."""
+"""Walks the same transitions as terraform/agent/state_machine.asl.json.tftpl, calling the handlers in-process."""
 from __future__ import annotations
 
 import json
