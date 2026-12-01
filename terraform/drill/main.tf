@@ -86,7 +86,7 @@ resource "aws_instance" "linux_web" {
 
 resource "aws_instance" "windows_web" {
   ami                    = data.aws_ssm_parameter.windows_ami.value
-  instance_type          = "t3.medium"
+  instance_type          = "t3.small" # Free Tier-eligible; enough for IIS in a drill
   subnet_id              = var.subnet_ids[1]
   vpc_security_group_ids = [aws_security_group.drill.id]
   iam_instance_profile   = aws_iam_instance_profile.instance.name
