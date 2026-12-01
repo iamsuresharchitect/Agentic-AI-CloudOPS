@@ -13,3 +13,4 @@ build/
 *.tfvars
 terraform/**/.build/
 tfplan
+config/snow-admin.json
