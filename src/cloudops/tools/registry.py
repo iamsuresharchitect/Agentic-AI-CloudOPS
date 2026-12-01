@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 from cloudops.aws.sessions import SessionFactory
 from cloudops.config import Settings, account_for
 from cloudops.models import Environment
+from cloudops.playbooks.loader import read_playbook
 from cloudops.tools import compute, diagnostics, observe, services
 from cloudops.tools.resolve import resolve_resources
 
@@ -107,6 +108,10 @@ register("run_diagnostic", _wrap(diagnostics.run_diagnostic),
          "service_status needs {ServiceName}; connectivity_check needs {Host, Port}; others take {}.",
          _schema({**_LOC, "instance_id": _S, "diagnostic": {"type": "string", "enum": sorted(diagnostics.DIAGNOSTICS)},
                   "params": {"type": "object", "additionalProperties": _S}}))
+
+register("read_playbook", lambda f, s, playbook_id: read_playbook(playbook_id),
+         "Read a troubleshooting playbook by id (see the playbook index in your instructions).",
+         _schema({"playbook_id": _S}))
 
 
 def _scope_error(name: str, args: dict, ctx: ToolContext) -> str | None:
