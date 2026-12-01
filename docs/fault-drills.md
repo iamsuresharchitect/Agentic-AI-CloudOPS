@@ -6,7 +6,7 @@ Prod. Deploy the drill resources first:
 ```bash
 cd terraform/drill
 terraform init
-terraform apply -var region=ap-south-1 -var vpc_id=vpc-... -var 'subnet_ids=["subnet-a","subnet-b"]' -var db_password='...'
+terraform apply -var region=ap-south-1 -var vpc_id=vpc-... -var 'subnet_ids=["subnet-a","subnet-b"]'
 ```
 
 For every drill, raise a ServiceNow incident with **Category = Infrastructure, Application = cloudops-drill,

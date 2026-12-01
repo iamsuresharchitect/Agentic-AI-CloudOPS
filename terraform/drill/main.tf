@@ -4,6 +4,7 @@ terraform {
   required_providers {
     aws     = { source = "hashicorp/aws", version = "~> 6.0" }
     archive = { source = "hashicorp/archive", version = "~> 2.4" }
+    random  = { source = "hashicorp/random", version = "~> 3.6" }
   }
 }
 
@@ -27,9 +28,9 @@ variable "subnet_ids" {
   type        = list(string)
 }
 
-variable "db_password" {
-  type      = string
-  sensitive = true
+resource "random_password" "db" {
+  length  = 24
+  special = false # throwaway drill database; kept only in local Terraform state
 }
 
 data "aws_ssm_parameter" "linux_ami" {
@@ -107,7 +108,7 @@ resource "aws_db_instance" "drill" {
   allocated_storage      = 20
   multi_az               = false
   username               = "drill"
-  password               = var.db_password
+  password               = random_password.db.result
   db_subnet_group_name   = aws_db_subnet_group.drill.name
   vpc_security_group_ids = [aws_security_group.drill.id]
   publicly_accessible    = false
@@ -151,8 +152,9 @@ resource "aws_ecs_service" "web" {
   desired_count   = 1
   propagate_tags  = "SERVICE"
   network_configuration {
-    subnets         = var.subnet_ids
-    security_groups = [aws_security_group.drill.id]
+    subnets          = var.subnet_ids
+    security_groups  = [aws_security_group.drill.id]
+    assign_public_ip = true # default-VPC subnets have no NAT; needed to pull the public image
   }
   lifecycle {
     ignore_changes = [task_definition, desired_count] # drills change these on purpose
