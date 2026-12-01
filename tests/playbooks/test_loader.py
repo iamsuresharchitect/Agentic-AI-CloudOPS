@@ -42,7 +42,6 @@ def test_read_playbook_is_a_registered_tool():
     assert "read_playbook" in {t["name"] for t in TOOLS}
 
 
-@pytest.mark.xfail(strict=True, reason="catalogue completed in Task 10")
 def test_playbook_actions_exist_in_catalogue():
     from cloudops.actions.catalogue import CATALOGUE
     for p in all_playbooks():

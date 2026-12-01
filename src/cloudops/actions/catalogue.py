@@ -124,3 +124,4 @@ def request_id(resp: dict) -> list[str]:
 
 # Register the built-in actions.
 from cloudops.actions import ec2 as _ec2  # noqa: E402,F401
+from cloudops.actions import services as _services  # noqa: E402,F401
