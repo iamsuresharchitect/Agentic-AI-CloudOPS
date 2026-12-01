@@ -149,3 +149,18 @@ def test_click_after_yield_rejected(env):
     _, st = to_approval(env, iid)
     env.store.mark_yielded("abc")
     assert click(env, st)["statusCode"] == 409
+
+
+def test_resolve_rejected_by_servicenow_hands_over_with_reason(env, monkeypatch):
+    ev = start(env)
+    env.brain_result = result()
+    investigate.handler(ev, None)
+
+    def reject(sys_id, notes, close_code=None):
+        raise RuntimeError("Data Policy Exception: The following fields are mandatory: Resolution code")
+    monkeypatch.setattr(env.snow, "resolve", reject)
+    out = closeout.handler({**ev, "mode": "resolve"}, None)
+    assert out["status"] == "handed_over"
+    note = env.snow.notes[-1]
+    assert "fix was applied and verified" in note and "Resolution code" in note
+    assert env.snow.assignments[-1] == ("abc", None, "TechOPS Server Engineer Team")

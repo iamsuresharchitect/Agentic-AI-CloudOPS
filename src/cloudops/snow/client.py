@@ -71,8 +71,8 @@ class ServiceNowClient:
             body["assignment_group"] = group_name
         self._patch_incident(sys_id, body, display=True)
 
-    def resolve(self, sys_id: str, close_notes: str) -> None:
-        self._patch_incident(sys_id, {"state": "6", "close_code": "Solved (Permanently)", "close_notes": close_notes})
+    def resolve(self, sys_id: str, close_notes: str, close_code: str = "Solution provided") -> None:
+        self._patch_incident(sys_id, {"state": "6", "close_code": close_code, "close_notes": close_notes})
 
     def latest_comment(self, sys_id: str) -> str | None:
         rows = self._req("GET", "/api/now/table/sys_journal_field", params={

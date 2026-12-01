@@ -29,7 +29,16 @@ def handler(event, context):
         return {"status": "yielded"}
     if mode == "resolve":
         notes = "[CloudOps Agent] Resolved: " + (result.summary if result else "fix applied and verified")
-        d.snow.resolve(sys_id, notes)
+        try:
+            d.snow.resolve(sys_id, notes, close_code=d.settings.snow_resolution_code)
+        except Exception as e:  # e.g. a data policy on the instance; never lose the outcome
+            detail = getattr(getattr(e, "response", None), "text", "") or str(e)
+            d.snow.add_work_note(sys_id, render.handover(result, (
+                "The fix was applied and verified, but ServiceNow rejected resolving the ticket: "
+                f"{detail[:400]}. Please resolve it manually (check settings snow_resolution_code).")))
+            d.snow.assign(sys_id, None, d.settings.techops_group)
+            d.store.finish(sys_id, "handed_over")
+            return {"status": "handed_over"}
         d.store.finish(sys_id, "done")
         return {"status": "resolved"}
     reason = REASONS.get(mode, REASONS["error"])

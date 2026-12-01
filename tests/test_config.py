@@ -52,3 +52,7 @@ def test_example_settings_file_is_valid_without_generated_fields():
     data.update(snow_secret_arn="x", hmac_secret_arn="y", state_table="t", transcript_bucket="b")
     s = Settings.model_validate(data)
     assert set(s.cleanup_path_sets) == {"linux_logs", "windows_temp"}
+
+
+def test_resolution_code_default(settings):
+    assert settings.snow_resolution_code == "Solution provided"

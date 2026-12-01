@@ -33,7 +33,7 @@ class FakeSnowClient:
         inc = self.incidents[sys_id]
         inc.assigned_to = {v: k for k, v in self.users.items()}.get(user_name) if user_name else None
 
-    def resolve(self, sys_id, close_notes):
+    def resolve(self, sys_id, close_notes, close_code=None):
         self.resolved.append((sys_id, close_notes))
 
     def latest_comment(self, sys_id):

@@ -88,7 +88,7 @@ def test_resolve_sets_state_and_close_code(snow):
     c, fake = snow
     c.resolve("abc", "fixed")
     body = json.loads(fake.calls[-1].content)
-    assert body == {"state": "6", "close_code": "Solved (Permanently)", "close_notes": "fixed"}
+    assert body == {"state": "6", "close_code": "Solution provided", "close_notes": "fixed"}
 
 
 def test_assign_uses_display_values(snow):
@@ -122,3 +122,9 @@ def test_http_error_raises(snow):
     c, _ = snow
     with pytest.raises(httpx.HTTPStatusError):
         c.get_incident("missing")
+
+
+def test_resolve_uses_given_resolution_code(snow):
+    c, fake = snow
+    c.resolve("abc", "fixed", close_code="Solution provided")
+    assert json.loads(fake.calls[-1].content)["close_code"] == "Solution provided"

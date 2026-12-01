@@ -7,6 +7,7 @@
   "techops_group": "TechOPS Server Engineer Team",
   "agent_user": "cloudops.agent",
   "trigger_category": "Infrastructure",
+  "snow_resolution_code": "Solution provided",
   "allowed_services": ["nginx", "httpd", "W3SVC"],
   "allowed_instance_types": ["t3.small", "t3.medium", "t3.large", "t3.xlarge", "m6i.large", "m6i.xlarge"],
   "cleanup_path_sets": {"linux_logs": ["/var/log", "/tmp", "/var/tmp"], "windows_temp": ["C:\\Windows\\Temp"]},
