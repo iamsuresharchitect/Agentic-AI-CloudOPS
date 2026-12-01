@@ -46,6 +46,19 @@ class Deps:
     recheck_seconds: float = 30
 
 
+class Lazy:
+    """Builds the wrapped object on first attribute access, so a missing/empty secret only fails the calls that need
+    it (e.g. intake still rejects unsigned requests with 401 before ServiceNow credentials exist)."""
+
+    def __init__(self, build: Callable[[], Any]):
+        self._build, self._obj = build, None
+
+    def __getattr__(self, name: str):
+        if self._obj is None:
+            self._obj = self._build()
+        return getattr(self._obj, name)
+
+
 _DEPS: Deps | None = None
 
 
@@ -72,10 +85,14 @@ def _build_from_environment() -> Deps:  # pragma: no cover - exercised in AWS on
 
     s = load_settings()
     sm = boto3.client("secretsmanager")
-    snow_secret = json.loads(sm.get_secret_value(SecretId=s.snow_secret_arn)["SecretString"])
     hmac_secret = sm.get_secret_value(SecretId=s.hmac_secret_arn)["SecretString"].encode()
+
+    def snow_client():
+        secret = json.loads(sm.get_secret_value(SecretId=s.snow_secret_arn)["SecretString"])
+        return ServiceNowClient(s.snow_instance_url, secret["client_id"], secret["client_secret"])
+
     return Deps(settings=s, store=StateStore(s.state_table, s.transcript_bucket),
-                snow=ServiceNowClient(s.snow_instance_url, snow_secret["client_id"], snow_secret["client_secret"]),
+                snow=Lazy(snow_client),
                 sfn=boto3.client("stepfunctions"), ssm=boto3.client("ssm"), factory=SessionFactory(s),
                 brain=lambda: NovaBrain(s), hmac_secret=hmac_secret,
                 state_machine_arn=os.environ.get("STATE_MACHINE_ARN", ""))
