@@ -60,10 +60,23 @@ class FakeSSM:
         self.commands.append(kw)
         return {"Command": {"CommandId": f"cmd-{len(self.commands)}"}}
 
-    def get_command_invocation(self, CommandId, InstanceId):
-        out = self.outputs.pop(0) if self.outputs else {"Status": "Success", "StandardOutputContent": "",
-                                                        "StandardErrorContent": ""}
-        return out
+    def get_command_invocation(self, CommandId, InstanceId, PluginName=None):
+        """Behaves like real SSM for our two-step (linux/windows) documents: output is only returned per step."""
+        cmd = self.commands[int(CommandId.split("-")[1]) - 1]
+        platform = self.platform.get(InstanceId, "Linux").lower()
+        if PluginName is None:
+            if not hasattr(self, "_pending"):
+                self._pending = {}
+            if CommandId not in self._pending:
+                self._pending[CommandId] = self.outputs.pop(0) if self.outputs else {
+                    "Status": "Success", "StandardOutputContent": "", "StandardErrorContent": ""}
+            return {**self._pending[CommandId], "StandardOutputContent": None, "StandardErrorContent": None}
+        if PluginName != platform:
+            return {"Status": "Success", "StandardOutputContent":
+                    f"Step execution skipped due to unsatisfied preconditions. Step name: {PluginName}",
+                    "StandardErrorContent": ""}
+        return self._pending.get(CommandId) or {"Status": "Success", "StandardOutputContent": "",
+                                               "StandardErrorContent": ""}
 
 
 @pytest.fixture

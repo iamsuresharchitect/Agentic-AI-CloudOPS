@@ -47,3 +47,17 @@ def test_missing_required_parameter_refused(aws, fake_ssm):
     fake_ssm.ping[IID] = "Online"
     with pytest.raises(ValueError):
         run_diagnostic(aws, BUILD_ACCT, R, IID, "connectivity_check", {"Host": "db.internal"})
+
+
+def test_windows_output_comes_from_the_windows_step(aws, fake_ssm):
+    fake_ssm.ping[IID] = "Online"
+    fake_ssm.platform[IID] = "Windows"
+    fake_ssm.outputs = [{"Status": "Success", "StandardOutputContent": "stopped", "StandardErrorContent": ""}]
+    assert run_diagnostic(aws, BUILD_ACCT, R, IID, "service_status", {"ServiceName": "W3SVC"})["stdout"] == "stopped"
+
+
+def test_linux_output_never_returns_the_skipped_step_text(aws, fake_ssm):
+    fake_ssm.ping[IID] = "Online"
+    fake_ssm.outputs = [{"Status": "Success", "StandardOutputContent": "running", "StandardErrorContent": ""}]
+    out = run_diagnostic(aws, BUILD_ACCT, R, IID, "service_status", {"ServiceName": "nginx"})
+    assert out["stdout"] == "running" and "skipped" not in out["stdout"]
