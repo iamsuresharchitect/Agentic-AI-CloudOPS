@@ -234,3 +234,13 @@ def test_no_issue_found_rejected_when_sweep_found_a_problem(settings, ctx, bedro
     err = rec.requests[1]["messages"][-1]["content"][0]["toolResult"]
     assert err["status"] == "error" and "health sweep" in err["content"][0]["text"]
     assert r.outcome == "fix_proposed"
+
+
+def test_prompt_lists_action_parameters_and_allowed_values():
+    from cloudops.agent.prompts import build_system_prompt
+    from cloudops.config import Settings
+    p = build_system_prompt(Settings.model_validate({
+        "accounts": {"Build": "111111111111"}, "snow_instance_url": "x", "snow_secret_arn": "x",
+        "hmac_secret_arn": "x", "state_table": "x", "transcript_bucket": "x", "allowed_services": ["nginx", "W3SVC"]}))
+    assert "ec2.restart_service" in p and "service_name" in p and "nginx" in p
+    assert "instance_type" in p and "new_size_gb" in p

@@ -63,3 +63,16 @@ def test_action_service_must_match_target(settings):
 
 def test_every_action_declares_impact_and_rollback():
     assert all(s.impact and s.rollback and s.risk in ("low", "medium", "high") for s in CATALOGUE.values())
+
+
+def test_param_names_are_normalised_from_camel_or_pascal_case(settings):
+    p = validate_proposal(proposed("ec2.restart_service", {"ServiceName": "nginx"}), settings)
+    assert p.service_name == "nginx"
+    p = validate_proposal(proposed("ec2.resize", {"instanceType": "t3.large"}), settings)
+    assert p.instance_type == "t3.large"
+
+
+def test_missing_param_error_names_expected_params(settings):
+    with pytest.raises(ValidationError) as e:
+        validate_proposal(proposed("ec2.restart_service", {}), settings)
+    assert "service_name" in str(e.value)

@@ -152,7 +152,7 @@ class NovaBrain:
         self.client = client or boto3.client(
             "bedrock-runtime", region_name=settings.bedrock_region,
             config=Config(retries={"mode": "adaptive", "max_attempts": 6}, read_timeout=300))
-        self._system = build_system_prompt()
+        self._system = build_system_prompt(settings)
 
     def _request(self, messages: list[dict], force_submit: bool = False) -> dict:
         system = [{"text": self._system}]

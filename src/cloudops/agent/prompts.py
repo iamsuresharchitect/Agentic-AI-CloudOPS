@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from cloudops.actions.catalogue import CATALOGUE
+from cloudops.config import Settings
 from cloudops.playbooks.loader import playbook_index
 
 ROLE = """You are the CloudOps agent: an AWS infrastructure engineer handling BAU incidents raised in ServiceNow.
@@ -36,9 +37,22 @@ How to conclude (be decisive):
 Do not keep collecting metrics once the cause is clear. Most incidents need fewer than 10 tool calls."""
 
 
-def build_system_prompt() -> str:
+def _param_hint(name: str, settings: Settings | None) -> str:
+    allowed = {"service_name": settings.allowed_services if settings else None,
+               "instance_type": settings.allowed_instance_types if settings else None,
+               "path_set": sorted(settings.cleanup_path_sets) if settings else None}.get(name)
+    return f"{name}: one of {', '.join(allowed)}" if allowed else name
+
+
+def _params(spec, settings: Settings | None) -> str:
+    fields = list(spec.params_model.model_fields)
+    return "{" + "; ".join(_param_hint(f, settings) for f in fields) + "}" if fields else "{} (no parameters)"
+
+
+def build_system_prompt(settings: Settings | None = None) -> str:
     books = "\n".join(f"- {p['id']}: {p['title']} (services: {', '.join(p['services'])}; "
                       f"symptoms: {'; '.join(p['symptoms'])})" for p in playbook_index())
-    actions = "\n".join(f"- {s.action_id} [{s.service}, risk {s.risk}]: {s.impact}"
+    actions = "\n".join(f"- {s.action_id} params {_params(s, settings)} [{s.service}, risk {s.risk}]: {s.impact}"
                         for s in sorted(CATALOGUE.values(), key=lambda s: s.action_id))
-    return f"{ROLE}\n\nPlaybook index:\n{books}\n\nAction catalogue (the only actions you may propose):\n{actions}\n"
+    return (f"{ROLE}\n\nPlaybook index:\n{books}\n\nAction catalogue (the only actions you may propose; use exactly "
+            f"these parameter names in proposed_actions[].params):\n{actions}\n")

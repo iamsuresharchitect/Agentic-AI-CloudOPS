@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Literal
@@ -110,10 +111,20 @@ def validate_proposal(a: ProposedAction, s: Settings) -> BaseModel:
     spec = CATALOGUE[a.action_id]
     if a.target.service != spec.service:
         raise invalid("target.service", a.target.service, f"{a.action_id} applies to {spec.service} resources")
-    params = spec.params_model.model_validate(a.params)
+    params = spec.params_model.model_validate(normalise_params(spec, a.params))
     if spec.validate:
         spec.validate(s, params)
     return params
+
+
+def _snake(name: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+
+
+def normalise_params(spec: "ActionSpec", params: dict) -> dict:
+    """Accept ServiceName / serviceName for service_name; unknown keys are left for validation to reject."""
+    fields = set(spec.params_model.model_fields)
+    return {(_snake(k) if k not in fields and _snake(k) in fields else k): v for k, v in (params or {}).items()}
 
 
 def action_hash(incident_sys_id: str, proposal_id: str, actions: list[ProposedAction]) -> str:
