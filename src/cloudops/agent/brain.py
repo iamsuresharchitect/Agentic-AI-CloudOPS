@@ -23,6 +23,11 @@ _STOP_GUARDS = {"max_tokens", "guardrail_intervened", "content_filtered"}
 REMINDER = "Call submit_result with your findings now. Do not reply in plain text."
 
 
+def budget_note(remaining: int) -> str:
+    return (f"Budget: {remaining} turns left. If the cause is clear, call read_playbook for the matching playbook "
+            f"(if not done yet) and then call submit_result. Do not start new lines of investigation.")
+
+
 class Transcript(BaseModel):
     messages: list[dict] = Field(default_factory=list)
     tool_calls: int = 0
@@ -158,7 +163,7 @@ class NovaBrain:
             t.stop = stop
             return result, t
 
-        for _ in range(self.settings.max_agent_turns):
+        for turn in range(1, self.settings.max_agent_turns + 1):
             try:
                 resp = self._request(messages)
             except ClientError as e:
@@ -193,6 +198,9 @@ class NovaBrain:
                 if invalid > MAX_INVALID_SUBMISSIONS:
                     return done(guard_result("the agent produced invalid findings three times", incident),
                                 "invalid_submissions")
+                remaining = self.settings.max_agent_turns - turn
+                if remaining <= max(2, self.settings.max_agent_turns // 3):
+                    results.append({"text": budget_note(remaining)})
                 messages.append({"role": "user", "content": results})
                 continue
             if stop in _STOP_GUARDS:

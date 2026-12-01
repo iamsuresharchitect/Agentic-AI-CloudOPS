@@ -20,7 +20,7 @@ class Settings(BaseModel):
     bedrock_region: str = "us-east-1"
     model_id: str = "us.amazon.nova-2-lite-v1:0"
     prompt_cache: bool = True
-    max_agent_turns: int = 40
+    max_agent_turns: int = 20
     approval_ttl_minutes: int = 240
     clarification_timeout_minutes: int = 120
     max_actions_per_resource_per_day: int = 3

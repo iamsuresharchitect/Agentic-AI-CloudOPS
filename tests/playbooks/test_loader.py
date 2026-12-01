@@ -46,3 +46,9 @@ def test_playbook_actions_exist_in_catalogue():
     from cloudops.actions.catalogue import CATALOGUE
     for p in all_playbooks():
         assert set(p["actions"]) <= set(CATALOGUE), p["id"]
+
+
+def test_stopped_instance_playbook_proposes_start_unless_hold_tag():
+    body = read_playbook("ec2-instance-down")["body"]
+    assert "cloudops:hold" in body
+    assert "who stopped it" in body

@@ -19,12 +19,13 @@ actions: [ec2.start, ec2.reboot, ec2.stop_start]
 - Running and healthy but blocked by a security group or failing target health.
 
 ## Recommended action
-- Stopped and no evidence it was stopped on purpose for maintenance → `ec2.start`.
+- Stopped → `ec2.start`. In the findings, say who stopped it and when (from `recent_changes` / CloudTrail), so the
+  approver can judge whether it was deliberate. The TechOPS approval is the human check.
 - System status check failed → `ec2.stop_start` (note: ephemeral instance-store data is lost; public IP changes if no Elastic IP).
 - Instance status check failed, console shows a hung OS or OOM → `ec2.reboot`.
 
 ## Stop and hand over when
-- Stopped deliberately (change ticket, maintenance tag, CloudTrail shows a named engineer within the last hour) → `risk_too_high`.
+- The instance has the tag `cloudops:hold=true` (deliberately kept stopped / under maintenance) → `risk_too_high`.
 - Console shows filesystem corruption, a failed kernel update or a boot-config error → `outside_catalogue`.
 - Security group or network ACL change caused it → `outside_catalogue` (network changes are not automated).
 - Open AWS Health event for the host or AZ → `needs_vendor_support`.

@@ -180,3 +180,22 @@ def test_vague_ticket_without_environment_produces_needs_info(settings, ctx):  #
     r, t = ScriptedBrain([("resolve_resources", {"identifiers": ["server"]})], result).investigate(
         vague, ResolveResult(), ctx)
     assert r.outcome == "needs_info" and r.question and t.tool_calls == 1
+
+
+def test_budget_nudge_sent_as_turns_run_low(settings, ctx, bedrock):
+    settings.max_agent_turns = 4
+    loop = msg(tool("p", "read_playbook", {"playbook_id": "ec2-instance-down"}))
+    r, t, rec = run(settings, ctx, bedrock, [loop, loop, msg(tool("y", "submit_result", good_result()))])
+    texts = [b.get("text", "") for req in rec.requests for b in req["messages"][-1]["content"] if "text" in b]
+    assert any("turns left" in x and "submit_result" in x for x in texts)
+    assert r.outcome == "fix_proposed"
+
+
+def test_default_turn_limit_is_20(settings):
+    assert settings.max_agent_turns == 20
+
+
+def test_system_prompt_tells_agent_to_conclude():
+    from cloudops.agent.prompts import build_system_prompt
+    p = build_system_prompt()
+    assert "As soon as" in p and "read_playbook" in p and "submit_result" in p

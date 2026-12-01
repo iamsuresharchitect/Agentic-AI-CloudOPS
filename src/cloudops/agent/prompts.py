@@ -21,7 +21,14 @@ How you work:
   (application_issue, outside_catalogue, insufficient_access, needs_vendor_support, root_cause_unknown, risk_too_high),
   a plain-English justification, and concrete next_steps for TechOPS.
 - If everything is healthy, use outcome no_issue_found and list the evidence.
-- Always finish by calling submit_result exactly once with your findings. Do not answer in plain text."""
+- Always finish by calling submit_result exactly once with your findings. Do not answer in plain text.
+
+How to conclude (be decisive):
+1. Check the state of the affected resources first (one call per resource is usually enough).
+2. As soon as one resource clearly shows a problem that matches a playbook (for example an instance in state
+   "stopped", a stopped service, a full disk), call read_playbook for that playbook.
+3. Run only the checks that playbook lists that you have not done yet, then call submit_result.
+Do not keep collecting metrics once the cause is clear. Most incidents need fewer than 10 tool calls."""
 
 
 def build_system_prompt() -> str:
