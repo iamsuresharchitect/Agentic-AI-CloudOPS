@@ -1,0 +1,37 @@
+"""Step: resolve the ticket, or hand it to TechOPS with the evidence."""
+from __future__ import annotations
+
+from cloudops.handlers.common import deps
+from cloudops.models import AgentResult
+from cloudops.snow import render
+
+REASONS = {
+    "handover": "The agent cannot fix this automatically.",
+    "rejected": "TechOPS rejected the proposed fix.",
+    "expired_final": "The proposed fix expired twice without approval.",
+    "verify_failed": "The fix was applied but verification did not pass.",
+    "error": "The workflow stopped because of an error.",
+}
+
+
+def handler(event, context):
+    d = deps()
+    sys_id, mode = event["incident_sys_id"], event["mode"]
+    st = d.store.get(sys_id)
+    result = AgentResult.model_validate(st.last_result) if st and st.last_result else None
+    if mode == "yielded":
+        d.store.finish(sys_id, "yielded")
+        return {"status": "yielded"}
+    if mode == "resolve":
+        notes = "[CloudOps Agent] Resolved: " + (result.summary if result else "fix applied and verified")
+        d.snow.resolve(sys_id, notes)
+        d.store.finish(sys_id, "done")
+        return {"status": "resolved"}
+    reason = REASONS.get(mode, REASONS["error"])
+    err = event.get("error") or {}
+    if err:
+        reason += f" ({err.get('Error', '')}: {str(err.get('Cause', ''))[:500]})"
+    d.snow.add_work_note(sys_id, render.handover(result, reason))
+    d.snow.assign(sys_id, None, d.settings.techops_group)
+    d.store.finish(sys_id, "handed_over")
+    return {"status": "handed_over"}
