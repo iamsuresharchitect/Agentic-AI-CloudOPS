@@ -29,6 +29,7 @@ class IncidentState(BaseModel):
     proposal_sys_id: str | None = None
     action_hash: str | None = None
     proposal: list[dict] | None = None
+    questions: int = 0
     wait_kind: str | None = None
     task_token: str | None = None
     approver: str | None = None
@@ -129,7 +130,23 @@ class StateStore:
         self.update(sys_id, yielded=True)
 
     def finish(self, sys_id: str, status: str) -> None:
-        self.update(sys_id, status=status)
+        self._t.update_item(Key=self._key(sys_id), UpdateExpression="SET #s = :s REMOVE wait_kind, task_token",
+                            ExpressionAttributeNames={"#s": "status"}, ExpressionAttributeValues={":s": status})
+
+    def claim_execution(self, sys_id: str) -> bool:
+        """awaiting_approval -> executing, exactly once per approval."""
+        try:
+            self._t.update_item(Key=self._key(sys_id), UpdateExpression="SET #s = :e",
+                                ConditionExpression="#s = :a", ExpressionAttributeNames={"#s": "status"},
+                                ExpressionAttributeValues={":e": "executing", ":a": "awaiting_approval"})
+            return True
+        except ClientError as e:
+            if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                return False
+            raise
+
+    def delete(self, sys_id: str) -> None:
+        self._t.delete_item(Key=self._key(sys_id))
 
     def put_transcript(self, sys_id: str, execution_name: str, transcript: dict) -> str:
         key = f"transcripts/{sys_id}/{execution_name}/{int(time.time() * 1000)}.json"

@@ -48,9 +48,15 @@ class ActionContext:
     poll_seconds: float = 10
     recheck_seconds: float = 30
     sleep: Callable[[float], None] = field(default=time.sleep)
+    deadline: float | None = None  # time.monotonic() value; waits never run past it (Lambda timeout guard)
+
+    def remaining(self, wanted: float) -> float:
+        if self.deadline is None:
+            return wanted
+        return max(0.0, min(wanted, self.deadline - time.monotonic()))
 
     def wait_until(self, predicate: Callable[[], bool], timeout: float | None = None) -> bool:
-        deadline = time.monotonic() + (self.verify_window_seconds if timeout is None else timeout)
+        deadline = time.monotonic() + self.remaining(self.verify_window_seconds if timeout is None else timeout)
         while True:
             if predicate():
                 return True

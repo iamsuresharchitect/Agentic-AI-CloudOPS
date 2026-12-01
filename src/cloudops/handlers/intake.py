@@ -48,8 +48,12 @@ def handler(event, context):
         name = f"inc-{inc.number}-{int(time.time())}"
         if not d.store.start_if_absent(sys_id, inc.number, name):
             return response(200, {"status": "duplicate"})
-        ex = d.sfn.start_execution(stateMachineArn=d.state_machine_arn, name=name,
-                                   input=json.dumps({"incident_sys_id": sys_id, "execution_name": name}))
+        try:
+            ex = d.sfn.start_execution(stateMachineArn=d.state_machine_arn, name=name,
+                                       input=json.dumps({"incident_sys_id": sys_id, "execution_name": name}))
+        except Exception:
+            d.store.delete(sys_id)  # let the next event retry instead of orphaning the incident
+            raise
         d.store.update(sys_id, execution_arn=ex["executionArn"])
         d.snow.assign(sys_id, d.settings.agent_user, None)
         d.snow.add_work_note(sys_id, "[CloudOps Agent] Picked up this incident and started investigating "

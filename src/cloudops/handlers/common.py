@@ -26,6 +26,10 @@ class HashMismatch(Exception):
     """Stored proposal no longer matches the approved action hash."""
 
 
+class AlreadyExecuted(Exception):
+    """This approval was already executed (or is executing); never run it twice."""
+
+
 @dataclass
 class Deps:
     settings: Settings

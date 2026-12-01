@@ -17,6 +17,14 @@ def handler(event, context):
     resolved = resolve_resources(d.factory, d.settings, inc.application, inc.environment, identifiers_in(inc))
     prior = AgentResult.model_validate(st.last_result) if st.last_result else None
     result, transcript = d.brain().investigate(inc, resolved, ctx, prior=prior, caller_reply=event.get("caller_reply"))
+    if result.outcome.value == "needs_info" and st.questions >= 1:
+        result = AgentResult(
+            summary=result.summary, environment=result.environment, resources=result.resources, checks=result.checks,
+            root_cause=result.root_cause, confidence="low", outcome="cannot_fix",
+            justification_category="root_cause_unknown",
+            justification="The caller's answer did not identify the affected resources; the agent asks only once.",
+            next_steps=["TechOPS to confirm the application/environment with the caller and set the incident's "
+                        "Application and Environment fields."])
     key = d.store.put_transcript(sys_id, event.get("execution_name", "manual"), transcript.model_dump())
     attempts = st.attempts + 1
     d.store.update(sys_id, last_result=result.model_dump(mode="json"), attempts=attempts, status="investigating")

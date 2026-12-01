@@ -3,7 +3,12 @@ from __future__ import annotations
 
 from cloudops.actions.catalogue import ActionContext, action_hash, get_action, validate_proposal
 from cloudops.config import execution_enabled
-from cloudops.handlers.common import ExecutionDisabled, HashMismatch, deps, ensure_not_yielded, today
+import time
+
+from cloudops.handlers.common import (AlreadyExecuted, ExecutionDisabled, HashMismatch, deps, ensure_not_yielded,
+                                      today)
+
+BUDGET_SECONDS = 780  # Lambda timeout is 900 s; leave room to post notes and return
 from cloudops.models import ProposedAction
 from cloudops.snow import render
 
@@ -14,30 +19,34 @@ def handler(event, context):
     st = ensure_not_yielded(d, sys_id)
     if not execution_enabled(d.ssm):
         raise ExecutionDisabled("execution is disabled by /cloudops/execution_enabled")
+    started = time.monotonic()
     actions = [ProposedAction.model_validate(a) for a in (st.proposal or [])]
-    if not actions or not st.proposal_id or action_hash(sys_id, st.proposal_id, actions) != st.action_hash:
-        raise HashMismatch("stored proposal does not match the approved action hash")
-    d.store.update(sys_id, status="executing")
+    approved_hash = (event.get("approval") or {}).get("action_hash")
+    if not actions or not st.proposal_id or not approved_hash or \
+            action_hash(sys_id, st.proposal_id, actions) != approved_hash or approved_hash != st.action_hash:
+        raise HashMismatch("proposal does not match the hash TechOPS approved")
+    if not d.store.claim_execution(sys_id):
+        raise AlreadyExecuted(f"approval for {sys_id} was already executed")
     ctx = ActionContext(factory=d.factory, settings=d.settings, incident_sys_id=sys_id,
                         verify_window_seconds=d.verify_window_seconds, poll_seconds=d.poll_seconds,
-                        recheck_seconds=d.recheck_seconds)
-    results, ok = [], True
+                        recheck_seconds=d.recheck_seconds, deadline=started + BUDGET_SECONDS)
+    results, ok, stage = [], True, "done"
     for a in actions:
         spec = get_action(a.action_id)
         try:
             params = validate_proposal(a, d.settings)  # allowlists may have changed since approval
         except Exception as e:
-            ok = False
+            ok, stage = False, "blocked"
             d.snow.add_work_note(sys_id, f"[CloudOps Agent] {a.action_id} blocked: no longer allowed ({e}).")
             break
         if not d.store.consume_rate(a.target.arn, today(), d.settings.max_actions_per_resource_per_day):
-            ok = False
+            ok, stage = False, "blocked"
             d.snow.add_work_note(sys_id, f"[CloudOps Agent] {a.action_id} blocked by the rate limit "
                                          f"({d.settings.max_actions_per_resource_per_day} actions per resource per day).")
             break
         pre = spec.precheck(ctx, a.target, params)
         if not pre.ok:
-            ok = False
+            ok, stage = False, "blocked"
             d.snow.add_work_note(sys_id, f"[CloudOps Agent] {a.action_id} not executed: precheck failed — "
                                          f"{pre.reason}. Nothing was changed.")
             results.append({"action_id": a.action_id, "precheck": pre.reason, "ok": False})
@@ -49,9 +58,11 @@ def handler(event, context):
         results.append({"action_id": a.action_id, "ok": step_ok, "request_ids": run.request_ids,
                         "evidence": ver.evidence if ver else run.detail})
         if not step_ok:
-            ok = False
+            ok, stage = False, "verify_failed"
             break
     if st.proposal_sys_id:
-        d.snow.set_proposed_fix_status(st.proposal_sys_id, "executed" if ok else "failed")
+        d.snow.set_proposed_fix_status(st.proposal_sys_id,
+                                       {"done": "executed", "blocked": "withdrawn"}.get(stage, "failed"))
     d.store.update(sys_id, status="verifying")
-    return {"incident_sys_id": sys_id, "execution_name": event.get("execution_name"), "ok": ok, "results": results}
+    return {"incident_sys_id": sys_id, "execution_name": event.get("execution_name"), "ok": ok, "stage": stage,
+            "results": results}

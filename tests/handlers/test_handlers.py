@@ -128,7 +128,7 @@ def test_approval_resumes_workflow(env):
     _, st = to_approval(env, iid)
     assert click(env, st)["statusCode"] == 200
     out = json.loads(env.sfn.successes[-1]["output"])
-    assert out == {"decision": "approved", "approver": "eng-1"}
+    assert out == {"decision": "approved", "approver": "eng-1", "action_hash": st.action_hash}
 
 
 def test_stale_proposal_approval_rejected(env):  # Review Focus 4
@@ -164,9 +164,10 @@ def test_mark_expired_sets_proposal_expired(env):
 # ---------- execute ----------
 
 def approved(env, iid, **kw):
+    """Event shape Execute receives from the state machine: ids + $.approval (the callback's task output)."""
     ev, st = to_approval(env, iid, **kw)
     click(env, st)
-    return ev
+    return {**ev, "approval": json.loads(env.sfn.successes[-1]["output"])}
 
 
 def test_execute_starts_instance_and_resolves_path(env):
@@ -199,7 +200,7 @@ def test_execute_stops_and_reports_when_precheck_fails(env):  # Review Focus 3
     iid = make_instance(env.factory, BUILD_ACCT, R)["InstanceId"]  # running: ec2.start precheck must block
     out = execute.handler(approved(env, iid), None)
     assert out["ok"] is False and "already running" in env.snow.notes[-1]
-    assert env.snow.proposals[-1]["status"] == "failed"
+    assert env.snow.proposals[-1]["status"] == "withdrawn"
 
 
 def test_rate_limit_blocks_fourth_action_same_resource_same_day(env):

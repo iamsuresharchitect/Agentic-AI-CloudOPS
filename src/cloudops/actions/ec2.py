@@ -104,7 +104,7 @@ def _run_fix_document(ctx, ref, doc_key: str, params: dict[str, str], timeout_s:
                            Parameters={k: [v] for k, v in params.items()}, TimeoutSeconds=timeout_s,
                            Comment=f"cloudops {doc_key} {ctx.incident_sys_id}")
     cid = cmd["Command"]["CommandId"]
-    inv = wait_for_command(ssm, cid, _iid(ref), timeout_s=timeout_s, poll_s=ctx.poll_seconds or 0.01)
+    inv = wait_for_command(ssm, cid, _iid(ref), timeout_s=int(ctx.remaining(timeout_s)), poll_s=ctx.poll_seconds or 0.01)
     detail = ((inv.get("StandardOutputContent") or "") + (inv.get("StandardErrorContent") or ""))[-2000:]
     return ExecutionResult(ok=inv["Status"] == "Success", request_ids=[cid], detail=f"{inv['Status']}: {detail}")
 

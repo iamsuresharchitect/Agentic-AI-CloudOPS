@@ -43,7 +43,7 @@ def test_expired_twice_hands_over(env):
     iid = stopped_instance(env)
     rec = run(env, incident(), SequenceBrain([start_fix(iid), start_fix(iid)]), ["timeout", "timeout"], [])
     assert rec.final == "handed_over" and rec.executions == []
-    assert [p["status"] for p in env.snow.proposals] == ["expired", "pending"]
+    assert [p["status"] for p in env.snow.proposals] == ["expired", "expired"]
     assert "expired twice" in rec.notes[-1]
 
 
@@ -70,6 +70,20 @@ def test_unanswered_question_hands_over(env):
     ask = result(outcome="needs_info", confidence="low", question="Which app?")
     rec = run(env, incident(), SequenceBrain([ask]), [], [])
     assert rec.final == "handed_over"
+
+
+def test_target_recovers_before_execution_is_blocked_not_verify_failed(env):  # Review Focus 3
+    iid = make_instance(env.factory, BUILD_ACCT, R)["InstanceId"]  # running: start precheck blocks
+    rec = run(env, incident(), SequenceBrain([start_fix(iid)]), ["approved"], [])
+    assert rec.final == "handed_over" and rec.executions == []
+    assert "nothing was changed" in rec.notes[-1].lower() and "verification did not pass" not in rec.notes[-1]
+    assert env.snow.proposals[-1]["status"] == "withdrawn"
+
+
+def test_unanswered_question_reason(env):
+    ask = result(outcome="needs_info", confidence="low", question="Which app?")
+    rec = run(env, incident(), SequenceBrain([ask]), [], [])
+    assert "did not answer" in rec.notes[-1]
 
 
 def test_engineer_takeover_during_approval_yields(env):

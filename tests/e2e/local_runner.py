@@ -53,7 +53,7 @@ def run(env, inc: Incident, brain: SequenceBrain, decisions: list[str], caller_r
             if out["outcome"] == "needs_info":
                 ask_caller.handler({**state, "task_token": "tok-ask"}, None)
                 if not replies:
-                    return close("handover")
+                    return close("no_answer")
                 env.snow.replies[inc.sys_id] = replies.pop(0)
                 intake.handler(signed({"event": "caller.replied", "sys_id": inc.sys_id}), None)
                 state["caller_reply"] = json.loads(env.sfn.successes[-1]["output"])["caller_reply"]
@@ -76,11 +76,14 @@ def run(env, inc: Incident, brain: SequenceBrain, decisions: list[str], caller_r
             approval_callback.handler(signed({
                 "incident_sys_id": inc.sys_id, "proposal_sys_id": st.proposal_sys_id, "proposal_id": st.proposal_id,
                 "decision": decision, "action_hash": st.action_hash, "approver_sys_id": "eng-1"}), None)
-            if json.loads(env.sfn.successes[-1]["output"])["decision"] != "approved":
+            approval = json.loads(env.sfn.successes[-1]["output"])
+            if approval["decision"] != "approved":
                 return close("rejected")
-            ex = execute.handler(state, None)
+            ex = execute.handler({**state, "approval": approval}, None)
             rec.executions = [r["action_id"] for r in ex["results"] if r["ok"]]
-            return close("resolve" if ex["ok"] else "verify_failed")
+            if ex["ok"]:
+                return close("resolve")
+            return close("blocked" if ex["stage"] == "blocked" else "verify_failed")
     except Yielded:
         return close("yielded")
     except Exception as e:  # mirrors the States.ALL catch

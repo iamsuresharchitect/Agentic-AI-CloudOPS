@@ -6,6 +6,8 @@ import json
 from aws_cdk import Duration, RemovalPolicy, Stack
 from aws_cdk import aws_apigateway as apigw
 from aws_cdk import aws_dynamodb as ddb
+from aws_cdk import aws_events as events
+from aws_cdk import aws_events_targets as targets
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_s3 as s3
@@ -101,6 +103,13 @@ class AgentStack(Stack):
         agent_role.add_to_policy(iam.PolicyStatement(
             actions=["states:SendTaskSuccess", "states:SendTaskFailure", "states:SendTaskHeartbeat"], resources=["*"]))
         intake_fn.add_environment("STATE_MACHINE_ARN", machine.state_machine_arn)
+
+        # Any execution that dies (unhandled failure, 3-day timeout, manual abort) hands the ticket to TechOPS.
+        failed_fn = fn("execution_failed", agent_role)
+        events.Rule(self, "WorkflowEnded", event_pattern=events.EventPattern(
+            source=["aws.states"], detail_type=["Step Functions Execution Status Change"],
+            detail={"status": ["FAILED", "TIMED_OUT", "ABORTED"], "stateMachineArn": [machine.state_machine_arn]}),
+            targets=[targets.LambdaFunction(failed_fn, retry_attempts=4)])
 
         api = apigw.RestApi(self, "Api", rest_api_name="cloudops-agent",
                             deploy_options=apigw.StageOptions(stage_name="v1", throttling_rate_limit=20,

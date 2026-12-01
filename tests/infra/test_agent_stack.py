@@ -76,3 +76,39 @@ def test_transcript_bucket_blocks_public_and_encrypts(template):
 def test_api_has_intake_and_approval_routes(template):
     paths = {r["Properties"]["PathPart"] for r in template.find_resources("AWS::ApiGateway::Resource").values()}
     assert paths == {"intake", "approval"}
+
+
+def _states(template):
+    sm = next(iter(template.find_resources("AWS::StepFunctions::StateMachine").values()))
+    parts = sm["Properties"]["DefinitionString"]["Fn::Join"][1]
+    text = "".join(p if isinstance(p, str) else "X" for p in parts)
+    return json.loads(text)["States"]
+
+
+def test_execute_is_never_retried(template):
+    assert "Retry" not in _states(template)["Execute"]
+
+
+def test_blocked_execution_has_its_own_closeout(template):
+    choice = _states(template)["Verified?"]
+    targets = {c["Next"] for c in choice["Choices"]} | {choice["Default"]}
+    assert {"Closeout_resolve", "Closeout_blocked", "Closeout_verify_failed"} == targets
+
+
+def test_unanswered_question_closes_out_with_reason(template):
+    catches = {tuple(c["ErrorEquals"]): c["Next"] for c in _states(template)["AskCaller"]["Catch"]}
+    assert catches[("States.Timeout",)] == "Closeout_no_answer"
+
+
+def test_closeouts_retry(template):
+    for name, s in _states(template).items():
+        if name.startswith("Closeout_"):
+            assert any("States.ALL" in r["ErrorEquals"] for r in s.get("Retry", [])), name
+
+
+def test_failed_executions_are_handed_over(template):
+    template.has_resource_properties("AWS::Events::Rule", {"EventPattern": Match.object_like({
+        "source": ["aws.states"],
+        "detail": Match.object_like({"status": ["FAILED", "TIMED_OUT", "ABORTED"]})})})
+    handlers = [f["Properties"]["Handler"] for f in _functions(template).values()]
+    assert "cloudops.handlers.execution_failed.handler" in handlers

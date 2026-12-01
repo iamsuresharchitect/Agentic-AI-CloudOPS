@@ -19,7 +19,7 @@ CloudOpsAgentApi.prototype = {
         return { timestamp: ts, signature: 'sha256=' + mac };
     },
 
-    post: function (endpoint, payload) {
+    _request: function (endpoint, payload) {
         var body = JSON.stringify(payload);
         var s = this.sign(body);
         var rm = new sn_ws.RESTMessageV2();
@@ -30,7 +30,22 @@ CloudOpsAgentApi.prototype = {
         rm.setRequestHeader('X-CloudOps-Signature', s.signature);
         rm.setRequestBody(body);
         rm.setHttpTimeout(10000);
-        rm.executeAsync(); // never block the user's transaction
+        return rm;
+    },
+
+    /** Fire-and-forget (Business Rule events): never block the user's transaction. */
+    post: function (endpoint, payload) {
+        this._request(endpoint, payload).executeAsync();
+    },
+
+    /** Synchronous (approval clicks): the engineer must see whether AWS accepted the decision. */
+    postSync: function (endpoint, payload) {
+        try {
+            var resp = this._request(endpoint, payload).execute();
+            return { status: resp.getStatusCode(), body: resp.getBody() };
+        } catch (e) {
+            return { status: 0, body: '' + e };
+        }
     },
 
     sendIncidentEvent: function (eventName, incidentSysId) {
@@ -55,7 +70,7 @@ CloudOpsAgentApi.prototype = {
         return this.pendingFix(incidentSysId) != null;
     },
 
-    /** decision: 'approved' | 'rejected'. Returns true if a pending fix was decided. */
+    /** decision: 'approved' | 'rejected'. Returns true only if the agent API accepted the decision. */
     decide: function (incident, decision) {
         if (!this.isTechOps()) {
             gs.addErrorMessage('Only the TechOPS Server Engineer Team can approve or reject CloudOps fixes.');
@@ -66,11 +81,7 @@ CloudOpsAgentApi.prototype = {
             gs.addErrorMessage('There is no pending CloudOps fix on this incident.');
             return false;
         }
-        fix.setValue('u_status', decision);
-        fix.setValue('u_approver', gs.getUserID());
-        fix.setValue('u_decided_at', new GlideDateTime());
-        fix.update();
-        this.post(gs.getProperty('x_cloudops.approval_url'), {
+        var resp = this.postSync(gs.getProperty('x_cloudops.approval_url'), {
             incident_sys_id: incident.getUniqueValue(),
             proposal_sys_id: fix.getUniqueValue(),
             proposal_id: fix.getValue('u_proposal_id'),
@@ -78,6 +89,22 @@ CloudOpsAgentApi.prototype = {
             action_hash: fix.getValue('u_action_hash'),
             approver_sys_id: gs.getUserID()
         });
+        if (resp.status == 409) {
+            // The agent no longer waits for this proposal (expired, withdrawn or already decided).
+            fix.setValue('u_status', 'expired');
+            fix.update();
+            gs.addErrorMessage('This proposed fix is no longer pending in the CloudOps agent; nothing was changed.');
+            return false;
+        }
+        if (resp.status != 200) {
+            gs.addErrorMessage('The CloudOps agent did not accept the ' + decision + ' (HTTP ' + resp.status +
+                '). The fix is still pending; try again or contact the CloudOps admin.');
+            return false;
+        }
+        fix.setValue('u_status', decision);
+        fix.setValue('u_approver', gs.getUserID());
+        fix.setValue('u_decided_at', new GlideDateTime());
+        fix.update();
         incident.work_notes = 'CloudOps proposed fix ' + fix.getValue('u_proposal_id') + ' ' + decision +
             ' by ' + gs.getUserDisplayName() + '.';
         incident.update();

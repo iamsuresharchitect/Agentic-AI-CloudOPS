@@ -10,6 +10,9 @@ REASONS = {
     "rejected": "TechOPS rejected the proposed fix.",
     "expired_final": "The proposed fix expired twice without approval.",
     "verify_failed": "The fix was applied but verification did not pass.",
+    "blocked": "The approved fix was not executed because the target changed since approval (or a limit blocked it); "
+               "nothing was changed.",
+    "no_answer": "The caller did not answer the agent's question in time.",
     "error": "The workflow stopped because of an error.",
 }
 
@@ -19,6 +22,8 @@ def handler(event, context):
     sys_id, mode = event["incident_sys_id"], event["mode"]
     st = d.store.get(sys_id)
     result = AgentResult.model_validate(st.last_result) if st and st.last_result else None
+    if st and st.proposal_sys_id and st.status == "awaiting_approval":
+        d.snow.set_proposed_fix_status(st.proposal_sys_id, "expired" if mode == "expired_final" else "withdrawn")
     if mode == "yielded":
         d.store.finish(sys_id, "yielded")
         return {"status": "yielded"}
