@@ -1,0 +1,26 @@
+schemaVersion: '2.2'
+description: 'Read-only: top processes by CPU and memory.'
+mainSteps:
+- action: aws:runShellScript
+  name: linux
+  precondition:
+    StringEquals:
+    - platformType
+    - Linux
+  inputs:
+    runCommand:
+    - uptime
+    - free -m
+    - ps -eo pid,user,%cpu,%mem,rss,etime,comm --sort=-%cpu | head -n 15
+    - ps -eo pid,user,%cpu,%mem,rss,etime,comm --sort=-%mem | head -n 15
+- action: aws:runPowerShellScript
+  name: windows
+  precondition:
+    StringEquals:
+    - platformType
+    - Windows
+  inputs:
+    runCommand:
+    - Get-CimInstance Win32_OperatingSystem | Select-Object @{n='FreeMemMB';e={[int]($_.FreePhysicalMemory/1024)}},@{n='TotalMemMB';e={[int]($_.TotalVisibleMemorySize/1024)}} | Format-List
+    - Get-Process | Sort-Object CPU -Descending | Select-Object -First 15 Id,ProcessName,CPU,@{n='WS_MB';e={[int]($_.WorkingSet64/1MB)}} | Format-Table -AutoSize
+    - Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 15 Id,ProcessName,@{n='WS_MB';e={[int]($_.WorkingSet64/1MB)}} | Format-Table -AutoSize

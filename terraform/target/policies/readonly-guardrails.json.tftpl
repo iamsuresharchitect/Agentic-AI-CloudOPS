@@ -1,0 +1,35 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "NoDataOrSecretReads",
+      "Effect": "Deny",
+      "Action": [
+        "s3:GetObject",
+        "secretsmanager:GetSecretValue",
+        "ssm:GetParameter*",
+        "kms:Decrypt",
+        "dynamodb:GetItem",
+        "dynamodb:Query",
+        "dynamodb:Scan",
+        "lambda:GetFunction"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "RunDiagnosticDocumentsOnly",
+      "Effect": "Allow",
+      "Action": "ssm:SendCommand",
+      "Resource": [
+        "arn:aws:ssm:*:${account_id}:document/CloudOps-Diag-*",
+        "arn:aws:ec2:*:${account_id}:instance/*"
+      ]
+    },
+    {
+      "Sid": "ReadCommandResults",
+      "Effect": "Allow",
+      "Action": ["ssm:GetCommandInvocation", "logs:StartQuery", "logs:GetQueryResults"],
+      "Resource": "*"
+    }
+  ]
+}

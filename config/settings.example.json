@@ -1,0 +1,21 @@
+{
+  "accounts": {"Build": "111111111111"},
+  "regions": ["ap-south-1"],
+  "bedrock_region": "ap-south-1",
+  "model_id": "apac.amazon.nova-pro-v1:0",
+  "snow_instance_url": "https://devXXXXX.service-now.com",
+  "snow_secret_arn": "set-by-deploy",
+  "hmac_secret_arn": "set-by-deploy",
+  "state_table": "set-by-deploy",
+  "transcript_bucket": "set-by-deploy",
+  "techops_group": "TechOPS Server Engineer Team",
+  "agent_user": "cloudops.agent",
+  "trigger_category": "Infrastructure",
+  "snow_resolution_code": "Solution provided",
+  "allowed_services": ["nginx", "httpd", "W3SVC"],
+  "allowed_instance_types": ["t3.micro", "t3.small", "c7i-flex.large"],
+  "cleanup_path_sets": {"linux_logs": ["/var/log", "/tmp", "/var/tmp"], "windows_temp": ["C:/Windows/Temp"]},
+  "approval_ttl_minutes": 240,
+  "clarification_timeout_minutes": 120,
+  "max_actions_per_resource_per_day": 3
+}

@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.superpowers/
+cdk.out/
+*.egg-info/
+config/settings.json
+build/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+terraform/**/.build/
+tfplan
+config/snow-admin.json
+dist/

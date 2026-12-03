@@ -1,0 +1,27 @@
+schemaVersion: '2.2'
+description: Restart one allowlisted service. Executor only.
+parameters:
+  ServiceName:
+    type: String
+    allowedValues: ${allowed_services}
+mainSteps:
+- action: aws:runShellScript
+  name: linux
+  precondition:
+    StringEquals:
+    - platformType
+    - Linux
+  inputs:
+    runCommand:
+    - systemctl restart '{{ ServiceName }}'
+    - sleep 5; systemctl is-active '{{ ServiceName }}'
+- action: aws:runPowerShellScript
+  name: windows
+  precondition:
+    StringEquals:
+    - platformType
+    - Windows
+  inputs:
+    runCommand:
+    - Restart-Service -Name '{{ ServiceName }}' -Force -ErrorAction Stop
+    - Start-Sleep -Seconds 5; (Get-Service -Name '{{ ServiceName }}').Status

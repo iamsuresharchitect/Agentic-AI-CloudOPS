@@ -1,0 +1,53 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "Ec2InstanceActionsOnTaggedInstances",
+      "Effect": "Allow",
+      "Action": ["ec2:StartInstances", "ec2:StopInstances", "ec2:RebootInstances", "ec2:ModifyInstanceAttribute"],
+      "Resource": "arn:aws:ec2:*:${account_id}:instance/*",
+      "Condition": {"Null": {"aws:ResourceTag/Environment": "false"}}
+    },
+    {
+      "Sid": "Ec2GrowVolumes",
+      "Effect": "Allow",
+      "Action": "ec2:ModifyVolume",
+      "Resource": "arn:aws:ec2:*:${account_id}:volume/*"
+    },
+    {
+      "Sid": "RunFixDocumentsOnly",
+      "Effect": "Allow",
+      "Action": "ssm:SendCommand",
+      "Resource": [
+        "arn:aws:ssm:*:${account_id}:document/CloudOps-Fix-*",
+        "arn:aws:ec2:*:${account_id}:instance/*"
+      ]
+    },
+    {
+      "Sid": "ReadFixCommandResults",
+      "Effect": "Allow",
+      "Action": "ssm:GetCommandInvocation",
+      "Resource": "*"
+    },
+    {
+      "Sid": "EcsServiceUpdates",
+      "Effect": "Allow",
+      "Action": "ecs:UpdateService",
+      "Resource": "arn:aws:ecs:*:${account_id}:service/*"
+    },
+    {
+      "Sid": "RdsRebootAndStorage",
+      "Effect": "Allow",
+      "Action": ["rds:RebootDBInstance", "rds:ModifyDBInstance"],
+      "Resource": "arn:aws:rds:*:${account_id}:db:*",
+      "Condition": {"Null": {"aws:ResourceTag/Environment": "false"}}
+    },
+    {
+      "Sid": "LambdaConfig",
+      "Effect": "Allow",
+      "Action": ["lambda:PutFunctionConcurrency", "lambda:DeleteFunctionConcurrency", "lambda:UpdateFunctionConfiguration"],
+      "Resource": "arn:aws:lambda:*:${account_id}:function:*",
+      "Condition": {"Null": {"aws:ResourceTag/Environment": "false"}}
+    }
+  ]
+}

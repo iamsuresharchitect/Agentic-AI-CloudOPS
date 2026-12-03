@@ -1,0 +1,33 @@
+schemaVersion: '2.2'
+description: 'Read-only: prints running | stopped | failed | not-found for one service.'
+parameters:
+  ServiceName:
+    type: String
+    allowedPattern: ^[A-Za-z0-9_.@-]{1,64}$
+mainSteps:
+- action: aws:runShellScript
+  name: linux
+  precondition:
+    StringEquals:
+    - platformType
+    - Linux
+  inputs:
+    runCommand:
+    - svc='{{ ServiceName }}'
+    - if ! systemctl list-unit-files --type=service | grep -q "^${svc}.service"; then echo not-found; exit 0; fi
+    - state=$(systemctl is-active "$svc")
+    - case "$state" in active) echo running;; failed) echo failed;; *) echo stopped;; esac
+    - journalctl -u "$svc" -n 30 --no-pager 2>/dev/null
+- action: aws:runPowerShellScript
+  name: windows
+  precondition:
+    StringEquals:
+    - platformType
+    - Windows
+  inputs:
+    runCommand:
+    - $s = Get-Service -Name '{{ ServiceName }}' -ErrorAction SilentlyContinue
+    - if (-not $s) { 'not-found'; exit 0 }
+    - if ($s.Status -eq 'Running') { 'running' } else { 'stopped' }
+    - Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Service Control Manager'} -MaxEvents 20 -ErrorAction SilentlyContinue | Where-Object { $_.Message -like '*{{ ServiceName }}*' } | Format-List
+      TimeCreated,Message
