@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars (git-ignored) and edit.
+region           = "ap-south-1"
+agent_account_id = "111111111111"              # account that hosts terraform/agent
+create_roles     = true                        # true in ONE region per account (IAM is global)
+allowed_services = ["nginx", "httpd", "W3SVC"] # must match allowed_services in config/settings.json

@@ -14,3 +14,4 @@ build/
 terraform/**/.build/
 tfplan
 config/snow-admin.json
+dist/
