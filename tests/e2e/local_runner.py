@@ -83,7 +83,7 @@ def run(env, inc: Incident, brain: SequenceBrain, decisions: list[str], caller_r
             rec.executions = [r["action_id"] for r in ex["results"] if r["ok"]]
             if ex["ok"]:
                 return close("resolve")
-            return close("blocked" if ex["stage"] == "blocked" else "verify_failed")
+            return close({"blocked": "blocked", "exec_failed": "exec_failed"}.get(ex["stage"], "verify_failed"))
     except Yielded:
         return close("yielded")
     except Exception as e:  # mirrors the States.ALL catch

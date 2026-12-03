@@ -33,7 +33,7 @@ locals {
     execution_failed  = { role = "agent", timeout = 60 }
     execute           = { role = "executor", timeout = 900 }
   }
-  closeout_modes = ["resolve", "handover", "rejected", "expired_final", "verify_failed", "blocked", "no_answer", "yielded", "error"]
+  closeout_modes = ["resolve", "handover", "rejected", "expired_final", "verify_failed", "blocked", "exec_failed", "no_answer", "yielded", "error"]
 
   lambda_config = jsonencode(merge(local.settings, {
     state_table       = aws_dynamodb_table.state.name

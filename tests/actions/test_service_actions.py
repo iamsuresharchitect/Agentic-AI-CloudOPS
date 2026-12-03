@@ -142,3 +142,34 @@ def test_lambda_reserved_concurrency_execute(aws, actx):
     spec, p = get_action("lambda.set_reserved_concurrency"), ConcurrencyParams(value=50)
     assert spec.execute(actx, fn, p).ok
     assert spec.verify(actx, fn, p).ok
+
+
+def test_remove_reserved_concurrency_registered_with_no_params():
+    from cloudops.actions.catalogue import CATALOGUE
+    spec = CATALOGUE["lambda.remove_reserved_concurrency"]
+    assert list(spec.params_model.model_fields) == [] and spec.service == "lambda"
+
+
+def test_remove_reserved_concurrency_precheck_blocks_when_no_reservation(aws, actx):
+    fn = _fn(aws)
+    r = get_action("lambda.remove_reserved_concurrency").precheck(actx, fn, NoParams())
+    assert not r.ok and "no reserved concurrency" in r.reason
+
+
+def test_remove_reserved_concurrency_execute_and_verify(aws, actx):
+    fn = _fn(aws)
+    aws.read_client("lambda", BUILD_ACCT, R).put_function_concurrency(FunctionName="orders", ReservedConcurrentExecutions=0)
+    spec = get_action("lambda.remove_reserved_concurrency")
+    assert spec.precheck(actx, fn, NoParams()).ok
+    assert spec.execute(actx, fn, NoParams()).ok
+    conc = aws.read_client("lambda", BUILD_ACCT, R).get_function_concurrency(FunctionName="orders")
+    assert conc.get("ReservedConcurrentExecutions") is None
+    assert spec.verify(actx, fn, NoParams()).ok
+
+
+def test_set_reserved_concurrency_precheck_respects_account_minimum(aws, actx, monkeypatch):
+    import cloudops.actions.services as s
+    fn = _fn(aws)
+    monkeypatch.setattr(s, "_account_unreserved", lambda ctx, ref: 10)  # new/free-tier account: 10 total, 10 minimum
+    r = get_action("lambda.set_reserved_concurrency").precheck(actx, fn, ConcurrencyParams(value=10))
+    assert not r.ok and "below the AWS minimum of 10" in r.reason and "remove_reserved_concurrency" in r.reason

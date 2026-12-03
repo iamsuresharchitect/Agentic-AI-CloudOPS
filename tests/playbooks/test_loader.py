@@ -52,3 +52,8 @@ def test_stopped_instance_playbook_proposes_start_unless_hold_tag():
     body = read_playbook("ec2-instance-down")["body"]
     assert "cloudops:hold" in body
     assert "who stopped it" in body
+
+
+def test_lambda_playbook_prefers_removing_a_zero_reservation():
+    body = read_playbook("lambda-errors-throttles-timeouts")["body"]
+    assert "lambda.remove_reserved_concurrency" in body

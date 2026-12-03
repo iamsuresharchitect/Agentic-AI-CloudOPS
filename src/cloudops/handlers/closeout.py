@@ -13,6 +13,8 @@ REASONS = {
     "blocked": "The approved fix was not executed because the target changed since approval (or a limit blocked it); "
                "nothing was changed.",
     "no_answer": "The caller did not answer the agent's question in time.",
+    "exec_failed": "The approved fix could not be completed because AWS returned an error (see the execution note); "
+                   "check the resource state.",
     "error": "The workflow stopped because of an error.",
 }
 

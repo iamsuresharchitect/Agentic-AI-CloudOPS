@@ -8,7 +8,8 @@ A = TF / "agent"
 FN = {k: f"arn:aws:lambda:ap-south-1:111111111111:function:cloudops-{k}" for k in (
     "intake", "approval_callback", "investigate", "ask_caller", "request_approval", "mark_expired", "closeout",
     "execution_failed", "execute")}
-MODES = ["resolve", "handover", "rejected", "expired_final", "verify_failed", "blocked", "no_answer", "yielded", "error"]
+MODES = ["resolve", "handover", "rejected", "expired_final", "verify_failed", "blocked", "exec_failed", "no_answer",
+         "yielded", "error"]  # mirrors closeout_modes in terraform/agent/main.tf
 
 
 def tf(name):
@@ -53,7 +54,7 @@ def test_unanswered_question_closes_out_with_reason(asl):
 def test_blocked_execution_has_its_own_closeout(asl):
     c = asl["States"]["Verified?"]
     assert {x["Next"] for x in c["Choices"]} | {c["Default"]} == {"Closeout_resolve", "Closeout_blocked",
-                                                                   "Closeout_verify_failed"}
+                                                                   "Closeout_exec_failed", "Closeout_verify_failed"}
 
 
 def test_closeouts_retry_and_carry_mode(asl):
@@ -116,3 +117,13 @@ def test_transcripts_private_encrypted_and_tls_only():
     main = tf("main.tf")
     for needle in ("block_public_acls       = true", 'sse_algorithm = "AES256"', '"aws:SecureTransport" = "false"'):
         assert needle in main
+
+
+def test_exec_failed_has_its_own_closeout(render_json):
+    asl = render_json(A / "state_machine.asl.json.tftpl", {
+        "fn": FN, "approval_ttl_seconds": 14400, "clarification_timeout_seconds": 7200,
+        "closeout_modes": MODES + ["exec_failed"]})
+    c = asl["States"]["Verified?"]
+    assert {x["Next"] for x in c["Choices"]} | {c["Default"]} == {
+        "Closeout_resolve", "Closeout_blocked", "Closeout_exec_failed", "Closeout_verify_failed"}
+    assert '"exec_failed"' in tf("main.tf")

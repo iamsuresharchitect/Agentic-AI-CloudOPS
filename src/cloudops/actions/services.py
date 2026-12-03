@@ -234,14 +234,59 @@ def _pre_cfg(field: str, attr: str):
     return check
 
 
+LAMBDA_MIN_UNRESERVED = 10  # AWS keeps at least this many executions unreserved per account
+
+
+def _account_unreserved(ctx, ref) -> int | None:
+    try:
+        return _read(ctx, ref, "lambda").get_account_settings()["AccountLimit"]["UnreservedConcurrentExecutions"]
+    except Exception:
+        return None
+
+
+def _reserved(ctx, ref) -> int | None:
+    return _read(ctx, ref, "lambda").get_function_concurrency(FunctionName=_fn_name(ref)).get("ReservedConcurrentExecutions")
+
+
 def _pre_concurrency(ctx, ref, p: ConcurrencyParams) -> PrecheckResult:
     try:
-        cur = _read(ctx, ref, "lambda").get_function_concurrency(FunctionName=_fn_name(ref)).get("ReservedConcurrentExecutions")
+        cur = _reserved(ctx, ref)
     except Exception as e:
         return PrecheckResult(ok=False, reason=f"function not readable: {type(e).__name__}")
     if cur == p.value:
         return PrecheckResult(ok=False, reason=f"reserved concurrency is already {cur}")
+    unreserved = _account_unreserved(ctx, ref)
+    if unreserved is not None:
+        after = unreserved + (cur or 0) - p.value
+        if after < LAMBDA_MIN_UNRESERVED:
+            return PrecheckResult(ok=False, reason=(
+                f"setting {p.value} would leave {after} unreserved executions, below the AWS minimum of "
+                f"{LAMBDA_MIN_UNRESERVED} for this account; propose lambda.remove_reserved_concurrency instead"))
     return PrecheckResult(ok=True, reason=f"reserved concurrency {cur} -> {p.value}")
+
+
+def _pre_remove_concurrency(ctx, ref, p) -> PrecheckResult:
+    try:
+        cur = _reserved(ctx, ref)
+    except Exception as e:
+        return PrecheckResult(ok=False, reason=f"function not readable: {type(e).__name__}")
+    if cur is None:
+        return PrecheckResult(ok=False, reason="function has no reserved concurrency to remove")
+    return PrecheckResult(ok=True, reason=f"remove reserved concurrency {cur} (use the shared account pool)")
+
+
+def _exec_remove_concurrency(ctx, ref, p) -> ExecutionResult:
+    resp = _fix(ctx, ref, "lambda").delete_function_concurrency(FunctionName=_fn_name(ref))
+    return ExecutionResult(ok=True, request_ids=request_id(resp), detail="reserved concurrency removed")
+
+
+def _verify_remove_concurrency(ctx, ref, p) -> VerifyResult:
+    cur = _reserved(ctx, ref)
+    if cur is not None:
+        return VerifyResult(ok=False, evidence=f"reserved concurrency is still {cur}")
+    ctx.sleep(ctx.verify_window_seconds if ctx.poll_seconds else 0)
+    n = _metric_sum(ctx, ref, "Throttles", ctx.verify_window_seconds)
+    return VerifyResult(ok=n == 0, evidence=f"no reservation; throttles in last {ctx.verify_window_seconds}s: {n:g}")
 
 
 def _exec_cfg(field: str, attr: str):
@@ -281,6 +326,11 @@ def _verify_concurrency(ctx, ref, p: ConcurrencyParams) -> VerifyResult:
 register_action(ActionSpec(
     "lambda.set_reserved_concurrency", "lambda", "low", "Changes reserved concurrency; no downtime.",
     "Set the previous value back.", ConcurrencyParams, _pre_concurrency, _exec_concurrency, _verify_concurrency))
+register_action(ActionSpec(
+    "lambda.remove_reserved_concurrency", "lambda", "low",
+    "Removes the function's reserved concurrency so it uses the shared account pool; no downtime.",
+    "Set reserved concurrency back to the previous value.", NoParams, _pre_remove_concurrency,
+    _exec_remove_concurrency, _verify_remove_concurrency))
 register_action(ActionSpec(
     "lambda.set_timeout", "lambda", "low", "Changes the function timeout (max 900s); no downtime; may raise cost.",
     "Set the previous timeout back.", TimeoutParams, _pre_cfg("Timeout", "seconds"), _exec_cfg("Timeout", "seconds"),

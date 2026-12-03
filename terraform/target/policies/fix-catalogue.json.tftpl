@@ -45,7 +45,7 @@
     {
       "Sid": "LambdaConfig",
       "Effect": "Allow",
-      "Action": ["lambda:PutFunctionConcurrency", "lambda:UpdateFunctionConfiguration"],
+      "Action": ["lambda:PutFunctionConcurrency", "lambda:DeleteFunctionConcurrency", "lambda:UpdateFunctionConfiguration"],
       "Resource": "arn:aws:lambda:*:${account_id}:function:*",
       "Condition": {"Null": {"aws:ResourceTag/Environment": "false"}}
     }

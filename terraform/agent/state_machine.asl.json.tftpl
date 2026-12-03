@@ -91,7 +91,8 @@
       "Type": "Choice",
       "Choices": [
         {"Variable": "$.ok", "BooleanEquals": true, "Next": "Closeout_resolve"},
-        {"Variable": "$.stage", "StringEquals": "blocked", "Next": "Closeout_blocked"}
+        {"Variable": "$.stage", "StringEquals": "blocked", "Next": "Closeout_blocked"},
+        {"Variable": "$.stage", "StringEquals": "exec_failed", "Next": "Closeout_exec_failed"}
       ],
       "Default": "Closeout_verify_failed"
     },

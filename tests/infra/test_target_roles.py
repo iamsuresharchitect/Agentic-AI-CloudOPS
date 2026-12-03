@@ -55,3 +55,8 @@ def test_roles_have_fixed_names_and_readonly_managed_policy():
     text = (TF / "target" / "main.tf").read_text(encoding="utf-8")
     assert 'name                 = "CloudOpsAgentReadOnly"' in text and 'name                 = "CloudOpsAgentFix"' in text
     assert 'policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"' in text
+
+
+def test_fix_role_can_remove_lambda_reserved_concurrency(render_json):
+    acts = {a for s in render_json(T / "fix-catalogue.json.tftpl", VARS)["Statement"] for a in _actions(s)}
+    assert "lambda:DeleteFunctionConcurrency" in acts

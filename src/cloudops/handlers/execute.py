@@ -51,7 +51,16 @@ def handler(event, context):
                                          f"{pre.reason}. Nothing was changed.")
             results.append({"action_id": a.action_id, "precheck": pre.reason, "ok": False})
             break
-        run = spec.execute(ctx, a.target, params)
+        try:
+            run = spec.execute(ctx, a.target, params)
+        except Exception as e:  # AWS refused or failed the call: report it, never crash the workflow
+            err = getattr(e, "response", {}).get("Error", {}) if hasattr(e, "response") else {}
+            reason = f"{err.get('Code', type(e).__name__)}: {err.get('Message', str(e))}"[:500]
+            ok, stage = False, "exec_failed"
+            d.snow.add_work_note(sys_id, f"[CloudOps Agent] {a.action_id} failed: AWS refused the change ({reason}). "
+                                         "Single-call actions change nothing when refused; check the resource state.")
+            results.append({"action_id": a.action_id, "ok": False, "error": reason})
+            break
         ver = spec.verify(ctx, a.target, params) if run.ok else None
         step_ok = run.ok and ver is not None and ver.ok
         d.snow.add_work_note(sys_id, render.execution(a.action_id, run, ver))

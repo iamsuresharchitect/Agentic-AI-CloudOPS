@@ -196,3 +196,22 @@ def test_execute_saves_results_and_resolution_notes_state_what_was_done(env):
     notes = env.snow.resolved[-1][1]
     assert "Root cause: rc" in notes and "Executed ec2.start" in notes and iid in notes
     assert "Verified:" in notes and "request" in notes.lower()
+
+
+def test_aws_error_during_execute_is_reported_cleanly(env, monkeypatch):
+    from botocore.exceptions import ClientError
+    import cloudops.actions.catalogue as cat
+    iid = make_instance(env.factory, BUILD_ACCT, R)["InstanceId"]
+    env.factory.read_client("ec2", BUILD_ACCT, R).stop_instances(InstanceIds=[iid])
+    ev = approved(env, iid)
+    spec = cat.CATALOGUE["ec2.start"]
+
+    def refuse(ctx, ref, p):
+        raise ClientError({"Error": {"Code": "InvalidParameterValueException", "Message": "below its minimum"}}, "StartInstances")
+    monkeypatch.setitem(cat.CATALOGUE, "ec2.start", spec.__class__(**{**spec.__dict__, "execute": refuse}))
+    out = execute.handler(ev, None)
+    assert out["ok"] is False and out["stage"] == "exec_failed"
+    assert "AWS refused" in env.snow.notes[-1] and "below its minimum" in env.snow.notes[-1]
+    assert env.snow.proposals[-1]["status"] == "failed"
+    closeout.handler({**ev, "mode": "exec_failed"}, None)
+    assert "could not be completed" in env.snow.notes[-1]
