@@ -33,6 +33,7 @@ class IncidentState(BaseModel):
     wait_kind: str | None = None
     task_token: str | None = None
     approver: str | None = None
+    execution: list[dict] | None = None  # per-action results saved by the Execute step
 
 
 class WaitRecord(BaseModel):

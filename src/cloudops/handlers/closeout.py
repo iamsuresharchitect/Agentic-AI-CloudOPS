@@ -17,6 +17,23 @@ REASONS = {
 }
 
 
+def resolution_notes(result: AgentResult | None, execution: list[dict] | None) -> str:
+    """What was wrong, what was done, and how it was verified (past tense, from the executor's own results)."""
+    lines = ["[CloudOps Agent] Resolved."]
+    if result and result.root_cause:
+        lines.append(f"Root cause: {result.root_cause}")
+    actions = {a.action_id: a for a in (result.proposed_actions if result else [])}
+    for r in execution or []:
+        a = actions.get(r.get("action_id"))
+        target = a.target.arn.rsplit("/", 1)[-1].rsplit(":", 1)[-1] if a else "target"
+        params = f" ({', '.join(f'{k}={v}' for k, v in a.params.items())})" if a and a.params else ""
+        lines.append(f"Executed {r.get('action_id')}{params} on {target}; AWS request {', '.join(r.get('request_ids') or []) or 'n/a'}.")
+        lines.append(f"Verified: {r.get('evidence') or 'passed'}.")
+    if len(lines) == 1:
+        lines.append(result.summary if result else "Fix applied and verified.")
+    return "\n".join(lines)
+
+
 def handler(event, context):
     d = deps()
     sys_id, mode = event["incident_sys_id"], event["mode"]
@@ -28,7 +45,7 @@ def handler(event, context):
         d.store.finish(sys_id, "yielded")
         return {"status": "yielded"}
     if mode == "resolve":
-        notes = "[CloudOps Agent] Resolved: " + (result.summary if result else "fix applied and verified")
+        notes = resolution_notes(result, st.execution if st else None)
         try:
             d.snow.resolve(sys_id, notes, close_code=d.settings.snow_resolution_code)
         except Exception as e:  # e.g. a data policy on the instance; never lose the outcome

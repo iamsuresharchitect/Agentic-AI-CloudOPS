@@ -63,6 +63,6 @@ def handler(event, context):
     if st.proposal_sys_id:
         d.snow.set_proposed_fix_status(st.proposal_sys_id,
                                        {"done": "executed", "blocked": "withdrawn"}.get(stage, "failed"))
-    d.store.update(sys_id, status="verifying")
+    d.store.update(sys_id, status="verifying", execution=results)
     return {"incident_sys_id": sys_id, "execution_name": event.get("execution_name"), "ok": ok, "stage": stage,
             "results": results}

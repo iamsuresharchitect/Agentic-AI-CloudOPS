@@ -183,3 +183,16 @@ def test_investigate_runs_health_sweep_and_passes_it_to_the_brain(env, monkeypat
     investigate.handler(ev, None)
     assert seen["sweep"][0].evidence == "stopped"
     assert "Health sweep" in env.snow.notes[-1] and "stopped" in env.snow.notes[-1]
+
+
+def test_execute_saves_results_and_resolution_notes_state_what_was_done(env):
+    iid = make_instance(env.factory, BUILD_ACCT, R)["InstanceId"]
+    env.factory.read_client("ec2", BUILD_ACCT, R).stop_instances(InstanceIds=[iid])
+    ev = approved(env, iid)
+    execute.handler(ev, None)
+    st = env.store.get("abc")
+    assert st.execution and st.execution[0]["action_id"] == "ec2.start" and st.execution[0]["ok"] is True
+    closeout.handler({**ev, "mode": "resolve"}, None)
+    notes = env.snow.resolved[-1][1]
+    assert "Root cause: rc" in notes and "Executed ec2.start" in notes and iid in notes
+    assert "Verified:" in notes and "request" in notes.lower()

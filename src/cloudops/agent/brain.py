@@ -126,7 +126,9 @@ def guard_result(reason: str, incident: Incident) -> AgentResult:
     return AgentResult(
         summary=f"The agent could not complete the investigation of {incident.number}.",
         environment=incident.environment, confidence="low", outcome="cannot_fix",
-        justification_category="root_cause_unknown", justification=reason,
+        root_cause="Not determined: the automated investigation did not finish.",
+        justification_category="root_cause_unknown",
+        justification=f"The agent could not finish the investigation because {reason}.",
         next_steps=["TechOPS to investigate manually; the investigation transcript is attached to the ticket."])
 
 

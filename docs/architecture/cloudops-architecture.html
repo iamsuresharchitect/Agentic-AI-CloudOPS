@@ -1,0 +1,347 @@
+<title>CloudOps Agent Architecture</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a single reading column (max 1180px) — lead, packet-flow figure, hop table, workflow figure, controls. */
+:root {
+  --bg: #f3f6f6;
+  --surface: #ffffff;
+  --fg: #142321;
+  --muted: #566a67;
+  --line: #c6d3d1;
+  --zone: #e8efee;
+  --accent: #0b7a71;      /* agent path */
+  --gate: #b35a07;        /* human approval */
+  --gate-soft: #fbefe2;
+  --on-accent: #ffffff;
+  --font-display: "Archivo", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1615; --surface: #15201e; --fg: #e2ebe9; --muted: #93a6a3; --line: #2f403d; --zone: #121c1b;
+    --accent: #3fc2b5; --gate: #f2a64e; --gate-soft: #2a1f12; --on-accent: #06201d; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1615; --surface: #15201e; --fg: #e2ebe9; --muted: #93a6a3; --line: #2f403d; --zone: #121c1b;
+  --accent: #3fc2b5; --gate: #f2a64e; --gate-soft: #2a1f12; --on-accent: #06201d; color-scheme: dark;
+}
+body {
+  background: var(--bg); color: var(--fg); font: 15px/1.6 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 32px 56px;
+}
+main { max-width: 1180px; margin: 0 auto; display: grid; gap: 40px; }
+h1, h2 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.15; }
+h1 { font-size: clamp(28px, 4vw, 40px); font-weight: 800; letter-spacing: -0.01em; }
+h2 { font-size: 22px; font-weight: 600; }
+p { margin: 0; max-width: 68ch; }
+.eyebrow { font: 500 12px/1 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--accent); }
+.lead { display: grid; gap: 12px; }
+.lead p { color: var(--muted); font-size: 17px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.sw { width: 22px; height: 0; border-top: 2px solid var(--fg); }
+.sw.acc { border-color: var(--accent); }
+.sw.gate { border-color: var(--gate); border-top-style: dashed; }
+section { display: grid; gap: 16px; }
+figure { margin: 0; display: grid; gap: 10px; }
+.canvas { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.canvas svg { display: block; width: 100%; min-width: 900px; height: auto; color: var(--fg); font-family: var(--font-body); }
+figcaption { font-size: 13px; color: var(--muted); max-width: 90ch; }
+
+/* SVG classes (styled here so they follow the theme tokens) */
+.zone { fill: var(--zone); stroke: var(--line); stroke-dasharray: 5 4; }
+.zl { font: 600 12px var(--font-mono); fill: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+.box { fill: var(--surface); stroke: var(--line); stroke-width: 1.2; }
+.box.acc { stroke: var(--accent); stroke-width: 1.6; }
+.box.gate { fill: var(--gate-soft); stroke: var(--gate); stroke-width: 1.6; }
+.sf { fill: none; stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 2 3; }
+.t { font-size: 13px; font-weight: 600; fill: var(--fg); }
+.s { font-size: 11px; fill: var(--muted); }
+.m { font: 11px var(--font-mono); fill: var(--muted); }
+.lbl { font-size: 11px; fill: var(--muted); }
+.ln { stroke: currentColor; stroke-width: 1.4; fill: none; }
+.ln.acc { stroke: var(--accent); stroke-width: 1.8; }
+.ln.gate { stroke: var(--gate); stroke-width: 1.8; stroke-dasharray: 6 4; }
+.hd { fill: currentColor; }
+.hd.acc { fill: var(--accent); }
+.hd.gate { fill: var(--gate); }
+.bd { fill: var(--accent); }
+.bd.gate { fill: var(--gate); }
+.bt { font: 700 11px var(--font-body); fill: var(--on-accent); }
+.dia { fill: var(--surface); stroke: var(--fg); stroke-width: 1.2; }
+.bar { fill: var(--gate-soft); stroke: var(--gate); stroke-width: 1.4; }
+
+/* Hop table */
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 860px; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+th { font: 600 12px var(--font-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); background: var(--zone); }
+tr:last-child td { border-bottom: 0; }
+td.n { font: 700 13px var(--font-mono); color: var(--accent); width: 36px; font-variant-numeric: tabular-nums; }
+tr.gate td.n { color: var(--gate); }
+code { font: 13px var(--font-mono); background: var(--zone); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+td small { display: block; color: var(--muted); font-size: 13px; margin-top: 4px; }
+
+.controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.control { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 6px; align-content: start; }
+.control h3 { margin: 0; font: 600 15px var(--font-body); }
+.control p { font-size: 14px; color: var(--muted); }
+.timing { display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 14px; color: var(--muted); }
+.timing b { color: var(--fg); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) { .canvas { scroll-behavior: smooth; } }
+</style>
+
+<main>
+  <header class="lead">
+    <span class="eyebrow">Agentic CloudOps · Phase 1 PoC</span>
+    <h1>CloudOps Agent Architecture</h1>
+    <p>How a ServiceNow incident becomes a verified AWS fix. The AI investigates and proposes; a TechOPS engineer approves; plain code with no AI makes the change and checks it worked.</p>
+    <div class="legend" aria-hidden="true">
+      <span><i class="sw acc"></i>Agent path</span>
+      <span><i class="sw gate"></i>Human approval path</span>
+      <span><i class="sw"></i>Internal step</span>
+    </div>
+  </header>
+
+  <section aria-labelledby="flow-h">
+    <h2 id="flow-h">Packet flow</h2>
+    <figure>
+      <div class="canvas">
+        <svg viewBox="0 0 1200 610" role="img" aria-label="Packet flow: ServiceNow sends a signed event through WAF and API Gateway to the intake Lambda, which starts a Step Functions run. The Investigate step uses a read-only role in the target account and Amazon Bedrock, then writes findings and a proposed fix back to ServiceNow. A TechOPS engineer approves; the signed approval resumes the workflow; the Execute step, the only one able to assume the fix role, makes the change, verifies it, and the ticket is resolved.">
+          <defs>
+            <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hd" d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="ahA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hd acc" d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="ahG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hd gate" d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+
+          <!-- Zones -->
+          <rect class="zone" x="16" y="24" width="232" height="470" rx="10"/>
+          <text class="zl" x="32" y="48">ServiceNow</text>
+          <rect class="zone" x="268" y="24" width="604" height="576" rx="10"/>
+          <text class="zl" x="284" y="48">AWS agent account · ap-south-1</text>
+          <rect class="zone" x="892" y="24" width="292" height="470" rx="10"/>
+          <text class="zl" x="908" y="48">AWS target account(s)</text>
+
+          <!-- ServiceNow -->
+          <rect class="box" x="36" y="64" width="192" height="48" rx="8"/>
+          <text class="t" x="50" y="84">Caller</text>
+          <text class="s" x="50" y="101">“billing website is down”</text>
+          <rect class="box" x="36" y="136" width="192" height="52" rx="8"/>
+          <text class="t" x="50" y="157">Incident</text>
+          <text class="s" x="50" y="175">Category · Application · Environment</text>
+          <rect class="box" x="36" y="220" width="192" height="52" rx="8"/>
+          <text class="t" x="50" y="241">Business Rule + Script Include</text>
+          <text class="s" x="50" y="259">signs event (HMAC-SHA256)</text>
+          <rect class="box gate" x="36" y="318" width="192" height="60" rx="8"/>
+          <text class="t" x="50" y="340">Proposed fix record</text>
+          <text class="s" x="50" y="358">Approve fix · Reject fix buttons</text>
+          <rect class="box" x="36" y="420" width="192" height="52" rx="8"/>
+          <text class="t" x="50" y="441">TechOPS engineer</text>
+          <text class="s" x="50" y="459">member of the approver group</text>
+
+          <line class="ln" x1="132" y1="112" x2="132" y2="134" marker-end="url(#ah)"/>
+          <line class="ln" x1="132" y1="188" x2="132" y2="218" marker-end="url(#ah)"/>
+          <line class="ln gate" x1="132" y1="420" x2="132" y2="380" marker-end="url(#ahG)"/>
+
+          <!-- Agent account: edge -->
+          <rect class="box" x="288" y="200" width="128" height="118" rx="8"/>
+          <text class="t" x="302" y="222">AWS WAF</text>
+          <text class="s" x="302" y="239">ServiceNow IP only</text>
+          <line style="stroke: var(--line)" x1="300" y1="252" x2="404" y2="252"/>
+          <text class="t" x="302" y="274">API Gateway</text>
+          <text class="m" x="302" y="292">/intake</text>
+          <text class="m" x="302" y="307">/approval</text>
+
+          <rect class="box" x="440" y="150" width="124" height="44" rx="8"/>
+          <text class="t" x="452" y="169">intake λ</text>
+          <text class="s" x="452" y="185">verify HMAC</text>
+          <rect class="box" x="440" y="330" width="124" height="44" rx="8"/>
+          <text class="t" x="452" y="349">approval λ</text>
+          <text class="s" x="452" y="365">HMAC · group · hash</text>
+
+          <rect class="box acc" x="440" y="64" width="124" height="48" rx="8"/>
+          <text class="t" x="452" y="84">Amazon Bedrock</text>
+          <text class="s" x="452" y="101">Nova · Converse</text>
+
+          <!-- Step Functions -->
+          <rect class="sf" x="592" y="70" width="262" height="384" rx="10"/>
+          <text class="zl" x="606" y="92">Step Functions · 1 run / incident</text>
+          <rect class="box acc" x="608" y="104" width="230" height="52" rx="8"/>
+          <text class="t" x="622" y="125">Investigate λ</text>
+          <text class="s" x="622" y="143">health sweep → Nova → findings</text>
+          <rect class="box gate" x="608" y="196" width="230" height="52" rx="8"/>
+          <text class="t" x="622" y="217">Request approval</text>
+          <text class="s" x="622" y="235">waits for TechOPS (up to 4 h)</text>
+          <rect class="box acc" x="608" y="288" width="230" height="52" rx="8"/>
+          <text class="t" x="622" y="309">Execute λ · executor role</text>
+          <text class="s" x="622" y="327">kill switch · precheck · act · verify</text>
+          <rect class="box" x="608" y="386" width="160" height="52" rx="8"/>
+          <text class="t" x="622" y="407">Close out λ</text>
+          <text class="s" x="622" y="425">resolve or hand over</text>
+
+          <line class="ln" x1="723" y1="156" x2="723" y2="194" marker-end="url(#ah)"/>
+          <text class="lbl" x="731" y="180">fix proposed</text>
+          <line class="ln" x1="723" y1="248" x2="723" y2="286" marker-end="url(#ah)"/>
+          <text class="lbl" x="731" y="272">approved</text>
+          <line class="ln" x1="688" y1="340" x2="688" y2="384" marker-end="url(#ah)"/>
+
+          <!-- Shared state -->
+          <text class="zl" x="288" y="538">Shared state</text>
+          <rect class="box" x="288" y="548" width="124" height="40" rx="8"/>
+          <text class="t" x="300" y="573">Secrets Manager</text>
+          <rect class="box" x="424" y="548" width="124" height="40" rx="8"/>
+          <text class="t" x="436" y="573">DynamoDB state</text>
+          <rect class="box" x="560" y="548" width="140" height="40" rx="8"/>
+          <text class="t" x="572" y="573">S3 transcripts</text>
+          <rect class="box" x="716" y="548" width="140" height="40" rx="8"/>
+          <text class="t" x="728" y="573">SSM kill switch</text>
+          <line class="ln" x1="790" y1="340" x2="790" y2="546" marker-end="url(#ah)"/>
+          <text class="lbl" x="798" y="480">checks</text>
+
+          <!-- Target account -->
+          <rect class="box" x="912" y="88" width="256" height="48" rx="8"/>
+          <text class="t" x="926" y="108">CloudOpsAgentReadOnly</text>
+          <text class="s" x="926" y="125">read APIs + CloudOps-Diag-* only</text>
+          <rect class="box" x="912" y="196" width="256" height="176" rx="8"/>
+          <text class="t" x="926" y="218">Your resources</text>
+          <text class="s" x="926" y="244">EC2 + SSM agent (Linux, Windows)</text>
+          <text class="s" x="926" y="266">ECS services</text>
+          <text class="s" x="926" y="288">RDS databases</text>
+          <text class="s" x="926" y="310">Lambda functions</text>
+          <text class="s" x="926" y="332">CloudWatch · CloudTrail</text>
+          <rect class="box acc" x="912" y="416" width="256" height="52" rx="8"/>
+          <text class="t" x="926" y="437">CloudOpsAgentFix</text>
+          <text class="s" x="926" y="455">trusts only the executor role</text>
+          <line class="ln" x1="1040" y1="136" x2="1040" y2="194" marker-end="url(#ah)"/>
+          <text class="lbl" x="1048" y="170">describe · metrics · SSM</text>
+          <line class="ln acc" x1="1040" y1="416" x2="1040" y2="374" marker-end="url(#ahA)"/>
+          <text class="lbl" x="1048" y="398">one approved action</text>
+
+          <!-- Numbered agent path -->
+          <line class="ln acc" x1="228" y1="246" x2="286" y2="232" marker-end="url(#ahA)"/>
+          <line class="ln acc" x1="416" y1="226" x2="438" y2="176" marker-end="url(#ahA)"/>
+          <line class="ln acc" x1="564" y1="170" x2="606" y2="134" marker-end="url(#ahA)"/>
+          <line class="ln acc" x1="606" y1="116" x2="566" y2="94" marker-end="url(#ahA)" marker-start="url(#ahA)"/>
+          <line class="ln acc" x1="838" y1="128" x2="910" y2="112" marker-end="url(#ahA)"/>
+          <polyline class="ln acc" points="592,440 258,440 258,370 230,370" marker-end="url(#ahA)"/>
+          <text class="lbl" x="300" y="460">findings · proposed fix · notes · resolve (OAuth, Table API)</text>
+          <!-- Human approval path -->
+          <line class="ln gate" x1="228" y1="334" x2="286" y2="300" marker-end="url(#ahG)"/>
+          <line class="ln gate" x1="416" y1="300" x2="438" y2="346" marker-end="url(#ahG)"/>
+          <line class="ln gate" x1="564" y1="346" x2="606" y2="230" marker-end="url(#ahG)"/>
+          <line class="ln acc" x1="838" y1="316" x2="910" y2="438" marker-end="url(#ahA)"/>
+
+          <!-- Badges -->
+          <g><circle class="bd" cx="152" cy="123" r="10"/><text class="bt" x="152" y="127" text-anchor="middle">1</text></g>
+          <g><circle class="bd" cx="257" cy="226" r="10"/><text class="bt" x="257" y="230" text-anchor="middle">2</text></g>
+          <g><circle class="bd" cx="420" cy="190" r="10"/><text class="bt" x="420" y="194" text-anchor="middle">3</text></g>
+          <g><circle class="bd" cx="580" cy="166" r="10"/><text class="bt" x="580" y="170" text-anchor="middle">4</text></g>
+          <g><circle class="bd" cx="874" cy="108" r="10"/><text class="bt" x="874" y="112" text-anchor="middle">5</text></g>
+          <g><circle class="bd" cx="586" cy="94" r="10"/><text class="bt" x="586" y="98" text-anchor="middle">6</text></g>
+          <g><circle class="bd" cx="420" cy="440" r="10"/><text class="bt" x="420" y="444" text-anchor="middle">7</text></g>
+          <g><circle class="bd gate" cx="152" cy="399" r="10"/><text class="bt" x="152" y="403" text-anchor="middle">8</text></g>
+          <g><circle class="bd gate" cx="257" cy="317" r="10"/><text class="bt" x="257" y="321" text-anchor="middle">9</text></g>
+          <g><circle class="bd gate" cx="592" cy="270" r="11"/><text class="bt" x="592" y="274" text-anchor="middle">10</text></g>
+          <g><circle class="bd" cx="874" cy="377" r="11"/><text class="bt" x="874" y="381" text-anchor="middle">11</text></g>
+          <g><circle class="bd" cx="500" cy="440" r="11"/><text class="bt" x="500" y="444" text-anchor="middle">12</text></g>
+        </svg>
+      </div>
+      <figcaption>Numbers match the hop table below. Hops 8–10 (dashed amber) are the human approval path: the workflow pauses at “Request approval” until a TechOPS member clicks Approve fix, and only then can the Execute step use the fix role.</figcaption>
+    </figure>
+  </section>
+
+  <section aria-labelledby="hops-h">
+    <h2 id="hops-h">Step by step, hop by hop</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>#</th><th>From → To</th><th>What crosses the wire</th><th>How it is secured / checked</th></tr></thead>
+        <tbody>
+          <tr><td class="n">1</td><td>Caller → ServiceNow</td><td>A new incident with Category <code>Infrastructure</code>, Application (e.g. <code>cloudops-drill</code>) and Environment (<code>Build</code>).</td><td>Normal ServiceNow login.<small>Application + Environment become the AWS tag lookup in hop 5.</small></td></tr>
+          <tr><td class="n">2</td><td>ServiceNow → AWS WAF → API Gateway <code>/intake</code></td><td>HTTPS <code>POST {"event":"incident.created","sys_id":"…"}</code>, sent asynchronously by the Business Rule.</td><td>WAF allows only the instance’s egress IP (<code>148.139.124.20/32</code>). Headers <code>X-CloudOps-Timestamp</code> + <code>X-CloudOps-Signature: sha256=&lt;base64 HMAC&gt;</code>.</td></tr>
+          <tr><td class="n">3</td><td>API Gateway → intake λ</td><td>Lambda proxy event.</td><td>Signature verified with the shared secret from Secrets Manager; requests older than 300 s are rejected (401).<small>The payload is never trusted: intake re-reads the incident from ServiceNow over OAuth.</small></td></tr>
+          <tr><td class="n">4</td><td>intake λ → Step Functions</td><td><code>StartExecution</code> named <code>inc-&lt;number&gt;-&lt;epoch&gt;</code>; ticket assigned to <code>cloudops.agent</code>, “Picked up” work note.</td><td>A conditional write in DynamoDB guarantees one run per incident, even if ServiceNow fires several events.</td></tr>
+          <tr><td class="n">5</td><td>Investigate λ → target account</td><td>STS <code>AssumeRole CloudOpsAgentReadOnly</code>, then the <b>health sweep</b> (EC2 state, services from the <code>Services</code> tag via SSM, ECS tasks, RDS status/storage, Lambda errors) and further read tools.</td><td>Read-only role; it can run only the <code>CloudOps-Diag-*</code> SSM documents and is denied secrets and data reads.</td></tr>
+          <tr><td class="n">6</td><td>Investigate λ ⇄ Amazon Bedrock</td><td><code>Converse</code> with tool use: Nova reads the sweep, calls read tools, reads a playbook, then must call <code>submit_result</code>.</td><td>Ticket and log text are wrapped as data. Only catalogue actions validate. “No issue” is rejected if the sweep found a problem. The last two turns force <code>submit_result</code>.</td></tr>
+          <tr><td class="n">7</td><td>Investigate / Request approval → ServiceNow</td><td>Table API: findings work note, then a <code>u_cloudops_proposed_fix</code> record (action, risk, impact, rollback, action hash).</td><td>OAuth client-credentials as <code>cloudops.agent</code>. The workflow now waits on a Step Functions task token (up to 4 h).</td></tr>
+          <tr class="gate"><td class="n">8</td><td>TechOPS engineer → Approve fix</td><td>A click on the incident form.</td><td>The button is visible only to the approver group, and only while a fix is pending.</td></tr>
+          <tr class="gate"><td class="n">9</td><td>ServiceNow → WAF → API Gateway <code>/approval</code> → approval λ</td><td>Synchronous HTTPS <code>POST {proposal_id, action_hash, decision, approver_sys_id}</code>.</td><td>WAF + HMAC again; approver must be in the TechOPS group; proposal id and hash must match the pending one; single use (a second click gets 409).<small>ServiceNow marks the fix approved only after AWS answers 200.</small></td></tr>
+          <tr class="gate"><td class="n">10</td><td>approval λ → Step Functions</td><td><code>SendTaskSuccess {decision, approver, action_hash}</code>.</td><td>The approved hash travels with the workflow, so a later change to the stored proposal is caught in hop 11.</td></tr>
+          <tr><td class="n">11</td><td>Execute λ → SSM kill switch → target account</td><td>Reads <code>/cloudops/execution_enabled</code>; STS <code>AssumeRole CloudOpsAgentFix</code>; one AWS write (e.g. <code>StartInstances</code> or the <code>CloudOps-Fix-RestartService</code> SSM document); then verifies (e.g. status checks ok, service running twice).</td><td>Plain code, no AI. Only the executor role can assume the fix role. Re-checks the hash, allowlists, a daily rate limit and a live precheck; runs once, never retried, within a 780 s budget.</td></tr>
+          <tr><td class="n">12</td><td>Close out λ → ServiceNow</td><td>Resolve (close code <code>Solution provided</code>) with an execution note, or assign to TechOPS with the reason.</td><td>If the workflow ever crashes or times out, an EventBridge rule hands the ticket to TechOPS, so no ticket is left with the agent.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="timing">
+      <span>Measured in the sandbox, Drill 1 (stopped web server):</span>
+      <span>investigation <b>45 s</b></span>
+      <span>approval to verified fix <b>2 m 39 s</b></span>
+      <span>report to resolved <b>4 m 19 s</b></span>
+    </div>
+  </section>
+
+  <section aria-labelledby="wf-h">
+    <h2 id="wf-h">The workflow, as states</h2>
+    <figure>
+      <div class="canvas">
+        <svg viewBox="0 0 1060 250" role="img" aria-label="Workflow states: Investigate, then by outcome either ask the caller one question and investigate again, hand over to TechOPS, or request approval. An approved fix is executed and verified, then the ticket is resolved. Rejection, two approval expiries, a blocked precheck or a failed verification all hand over to TechOPS.">
+          <defs>
+            <marker id="wh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="hd" d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="whG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="hd gate" d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <rect class="box acc" x="16" y="36" width="130" height="48" rx="8"/><text class="t" x="81" y="65" text-anchor="middle">Investigate</text>
+          <polygon class="dia" points="220,30 268,60 220,90 172,60"/><text class="s" x="220" y="64" text-anchor="middle">Outcome?</text>
+          <rect class="box gate" x="300" y="36" width="150" height="48" rx="8"/><text class="t" x="375" y="65" text-anchor="middle">Request approval</text>
+          <polygon class="dia" points="520,30 568,60 520,90 472,60"/><text class="s" x="520" y="64" text-anchor="middle">Approved?</text>
+          <rect class="box acc" x="596" y="36" width="130" height="48" rx="8"/><text class="t" x="661" y="65" text-anchor="middle">Execute</text>
+          <polygon class="dia" points="800,30 848,60 800,90 752,60"/><text class="s" x="800" y="64" text-anchor="middle">Verified?</text>
+          <rect class="box acc" x="880" y="36" width="160" height="48" rx="8"/><text class="t" x="960" y="65" text-anchor="middle">Resolved</text>
+
+          <line class="ln" x1="146" y1="60" x2="170" y2="60" marker-end="url(#wh)"/>
+          <line class="ln" x1="268" y1="60" x2="298" y2="60" marker-end="url(#wh)"/>
+          <text class="lbl" x="272" y="26">fix</text>
+          <line class="ln" x1="450" y1="60" x2="470" y2="60" marker-end="url(#wh)"/>
+          <line class="ln" x1="568" y1="60" x2="594" y2="60" marker-end="url(#wh)"/>
+          <text class="lbl" x="560" y="26">yes</text>
+          <line class="ln" x1="726" y1="60" x2="750" y2="60" marker-end="url(#wh)"/>
+          <line class="ln" x1="848" y1="60" x2="878" y2="60" marker-end="url(#wh)"/>
+          <text class="lbl" x="852" y="26">ok</text>
+
+          <rect class="box" x="96" y="168" width="150" height="48" rx="8"/><text class="t" x="171" y="190" text-anchor="middle">Ask caller</text><text class="s" x="171" y="206" text-anchor="middle">one question, 2 h</text>
+          <line class="ln" x1="206" y1="84" x2="180" y2="166" marker-end="url(#wh)"/>
+          <text class="lbl" x="110" y="128">needs info</text>
+          <polyline class="ln" points="96,192 50,192 50,86" marker-end="url(#wh)"/>
+          <text class="lbl" x="22" y="236">reply → investigate again</text>
+
+          <rect class="bar" x="300" y="174" width="740" height="40" rx="8"/>
+          <text class="t" x="670" y="199" text-anchor="middle">Hand over to TechOPS with the findings and the reason</text>
+          <line class="ln gate" x1="236" y1="84" x2="318" y2="172" marker-end="url(#whG)"/>
+          <text class="lbl" x="282" y="150">cannot fix · no issue</text>
+          <line class="ln gate" x1="375" y1="84" x2="375" y2="172" marker-end="url(#whG)"/>
+          <text class="lbl" x="382" y="128">expired twice</text>
+          <line class="ln gate" x1="520" y1="90" x2="520" y2="172" marker-end="url(#whG)"/>
+          <text class="lbl" x="527" y="128">rejected</text>
+          <line class="ln gate" x1="800" y1="90" x2="800" y2="172" marker-end="url(#whG)"/>
+          <text class="lbl" x="807" y="128">blocked · failed</text>
+        </svg>
+      </div>
+      <figcaption>At any step, if a TechOPS engineer assigns the ticket to themselves, the agent posts “stepping back”, withdraws any pending fix and stops. An expired approval is re-investigated once before handing over, because the server’s state may have changed.</figcaption>
+    </figure>
+  </section>
+
+  <section aria-labelledby="ctl-h">
+    <h2 id="ctl-h">Why it cannot change AWS on its own</h2>
+    <div class="controls">
+      <div class="control"><h3>The AI has no write access</h3><p>Investigate runs with the read-only role. The fix role trusts only <code>CloudOpsExecutorRole</code>, which is used by the Execute Lambda alone.</p></div>
+      <div class="control"><h3>A fixed menu of fixes</h3><p>Nova can propose only actions from the catalogue (start, reboot, restart an allowlisted service, clean old logs, resize within an allowlist, grow a volume, ECS/RDS/Lambda tweaks), with bounded parameters.</p></div>
+      <div class="control"><h3>Approval bound to the exact change</h3><p>The approval carries a SHA-256 hash of action, target and parameters. Any difference at execute time stops the run.</p></div>
+      <div class="control"><h3>Re-checked at the last moment</h3><p>Kill switch, allowlists, a 3-per-day rate limit per resource and a live precheck (for example “the server is still stopped”) run right before the write.</p></div>
+      <div class="control"><h3>Only ServiceNow can call in</h3><p>WAF IP allowlist plus HMAC signature with a 5-minute window on both endpoints. Ticket and log text are treated as data, never as instructions.</p></div>
+      <div class="control"><h3>Everything is written down</h3><p>Every check, proposal, approver and AWS request id lands in the ticket; full transcripts go to S3, and CloudTrail shows the session name <code>cloudops-fix-&lt;incident&gt;</code>.</p></div>
+    </div>
+  </section>
+</main>

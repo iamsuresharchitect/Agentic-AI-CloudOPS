@@ -72,3 +72,25 @@ def test_no_issue_found_allowed_when_all_checks_ok():
     from cloudops.models import Check
     AgentResult(**base_result(outcome="no_issue_found",
                               checks=[Check(name="ec2 state", evidence="running", result="ok")]))
+
+
+def test_fix_proposed_requires_root_cause():
+    with pytest.raises(ValidationError):
+        AgentResult(**base_result(outcome="fix_proposed", root_cause=None, proposed_actions=[an_action()]))
+
+
+def test_cannot_fix_requires_root_cause():
+    with pytest.raises(ValidationError):
+        AgentResult(**base_result(outcome="cannot_fix", root_cause=None, justification_category="application_issue",
+                                  justification="The function raises KeyError 'items' in its own code."))
+
+
+def test_justification_must_be_an_explanation_not_the_category():
+    with pytest.raises(ValidationError):
+        AgentResult(**base_result(outcome="cannot_fix", justification_category="application_issue",
+                                  justification="application_issue"))
+    with pytest.raises(ValidationError):
+        AgentResult(**base_result(outcome="cannot_fix", justification_category="application_issue",
+                                  justification="code bug"))
+    AgentResult(**base_result(outcome="cannot_fix", justification_category="application_issue",
+                              justification="The function raises KeyError 'items' in its own handler code."))

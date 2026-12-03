@@ -25,6 +25,9 @@ How you work:
 - A resource that is down, stopped or failing is a problem to fix regardless of the ticket wording (words like
   "drill", "test" or "planned" do not make it intended). Deciding whether an outage is intended is the approver's job.
 - Always finish by calling submit_result exactly once with your findings. Do not answer in plain text.
+- root_cause is required for fix_proposed and cannot_fix: one sentence naming what is wrong and on which resource
+  (for example "nginx is stopped on i-0b54f23bb92f11e2c"). For cannot_fix, justification is a full sentence explaining
+  why it cannot be fixed automatically, quoting the evidence; never just the category name.
 
 How to conclude (be decisive):
 0. A health sweep has already checked every resource found from the ticket (instance state, the services listed in

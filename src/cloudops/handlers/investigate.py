@@ -22,7 +22,8 @@ def handler(event, context):
     if result.outcome.value == "needs_info" and st.questions >= 1:
         result = AgentResult(
             summary=result.summary, environment=result.environment, resources=result.resources, checks=result.checks,
-            root_cause=result.root_cause, confidence="low", outcome="cannot_fix",
+            root_cause=result.root_cause or "Not determined: the affected resources could not be identified.",
+            confidence="low", outcome="cannot_fix",
             justification_category="root_cause_unknown",
             justification="The caller's answer did not identify the affected resources; the agent asks only once.",
             next_steps=["TechOPS to confirm the application/environment with the caller and set the incident's "

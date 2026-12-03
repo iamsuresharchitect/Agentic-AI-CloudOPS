@@ -98,6 +98,13 @@ class AgentResult(BaseModel):
             raise ValueError("proposed_actions are only allowed with outcome fix_proposed")
         if self.outcome == Outcome.CANNOT_FIX and not (self.justification_category and self.justification):
             raise ValueError("cannot_fix requires justification_category and justification")
+        if self.outcome in (Outcome.FIX_PROPOSED, Outcome.CANNOT_FIX) and not (self.root_cause or "").strip():
+            raise ValueError("root_cause is required: one sentence naming what is wrong and on which resource")
+        if self.justification is not None:
+            j = self.justification.strip()
+            if j in {c.value for c in JustificationCategory} or len(j.split()) < 5:
+                raise ValueError("justification must explain in a full sentence why it cannot be fixed automatically "
+                                 "(not just the category name)")
         if self.outcome == Outcome.NEEDS_INFO and not self.question:
             raise ValueError("needs_info requires a question")
         if self.outcome == Outcome.NO_ISSUE_FOUND and any(c.result == "problem" for c in self.checks):
