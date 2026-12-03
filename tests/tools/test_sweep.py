@@ -64,3 +64,23 @@ def test_tool_failure_is_inconclusive_not_a_crash(aws, settings, monkeypatch):
     ref = ResourceRef(account_id=BUILD_ACCT, region=R, service="rds", arn=f"arn:aws:rds:{R}:{BUILD_ACCT}:db:db1")
     f = health_sweep(aws, settings, [ref])
     assert f[0].result == "inconclusive" and "AccessDenied" in f[0].evidence
+
+
+def test_lambda_with_zero_reservation_is_a_problem_even_without_recent_traffic(aws, settings, monkeypatch):
+    import cloudops.sweep as sw
+    monkeypatch.setattr(sw.services, "lambda_status",
+                        lambda f, a, r, n: {"errors_1h": 0, "throttles_1h": 0, "reserved_concurrency": 0})
+    ref = ResourceRef(account_id=BUILD_ACCT, region=R, service="lambda",
+                      arn=f"arn:aws:lambda:{R}:{BUILD_ACCT}:function:orders")
+    findings = {f.check: f for f in health_sweep(aws, settings, [ref])}
+    assert findings["lambda concurrency"].result == "problem"
+    assert "reserved concurrency is 0" in findings["lambda concurrency"].evidence
+
+
+def test_lambda_with_no_reservation_has_no_concurrency_problem(aws, settings, monkeypatch):
+    import cloudops.sweep as sw
+    monkeypatch.setattr(sw.services, "lambda_status",
+                        lambda f, a, r, n: {"errors_1h": 0, "throttles_1h": 0, "reserved_concurrency": None})
+    ref = ResourceRef(account_id=BUILD_ACCT, region=R, service="lambda",
+                      arn=f"arn:aws:lambda:{R}:{BUILD_ACCT}:function:orders")
+    assert all(f.result == "ok" for f in health_sweep(aws, settings, [ref]))

@@ -74,8 +74,12 @@ def _lambda(f, ref):
     name = ref.arn.split(":function:", 1)[1].split(":")[0]
     s = services.lambda_status(f, ref.account_id, ref.region, name)
     bad = (s.get("errors_1h") or 0) > 0 or (s.get("throttles_1h") or 0) > 0
-    return [_f(ref, "lambda health", "problem" if bad else "ok",
-               f"errors_1h={s.get('errors_1h')} throttles_1h={s.get('throttles_1h')}")]
+    out = [_f(ref, "lambda health", "problem" if bad else "ok",
+              f"errors_1h={s.get('errors_1h')} throttles_1h={s.get('throttles_1h')}")]
+    if s.get("reserved_concurrency") == 0:  # a configuration fault: true even with no recent traffic
+        out.append(_f(ref, "lambda concurrency", "problem",
+                      "reserved concurrency is 0: every invocation is throttled"))
+    return out
 
 
 _CHECKS = {"ec2": _ec2, "ecs": _ecs, "rds": _rds, "lambda": _lambda}
