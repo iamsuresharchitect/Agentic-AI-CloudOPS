@@ -2,7 +2,7 @@
 #     source scripts/cloudshell_env.sh
 # - puts ~/bin (Terraform) on PATH and activates the Python venv
 # - reinstalls Python 3.12 if CloudShell was restarted (only $HOME survives a restart)
-# - keeps Terraform's large provider downloads in /tmp (CloudShell keeps only 1 GB of $HOME); state stays in $HOME
+# - keeps Terraform's large provider downloads in /tmp (CloudShell keeps only 1 GB of $HOME); state lives in S3
 # - defines `tf` (terraform with a per-stack data dir in /tmp) and `tfinit` (re)initialise the current stack
 export PATH="$HOME/bin:$PATH"
 if ! command -v python3.12 >/dev/null 2>&1; then
@@ -15,5 +15,8 @@ _repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [ -f "$_repo/.venv/bin/activate" ] && . "$_repo/.venv/bin/activate"
 export CLOUDOPS_CONFIG="$_repo/config/settings.json"
 tf() { TF_DATA_DIR="/tmp/tfdata/$(basename "$PWD")" terraform "$@"; }
-tfinit() { tf init -input=false -no-color | tail -1; }
+tfinit() {
+  if [ -f backend.hcl ]; then tf init -input=false -no-color -backend-config=backend.hcl | tail -1
+  else tf init -input=false -no-color | tail -1; fi
+}
 echo "CloudOps env ready | terraform: $(command -v terraform || echo MISSING) | python: $(command -v python || echo MISSING) | region: ${AWS_REGION:-unset}"

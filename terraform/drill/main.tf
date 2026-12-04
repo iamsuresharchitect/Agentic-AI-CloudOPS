@@ -1,6 +1,7 @@
 # CloudOps agent fault-drill resources — Build (sandbox) account ONLY. See docs/fault-drills.md.
 terraform {
-  required_version = ">= 1.6"
+  required_version = ">= 1.10"
+  backend "s3" {} # settings in backend.hcl (see backend.hcl.example)
   required_providers {
     aws     = { source = "hashicorp/aws", version = "~> 6.0" }
     archive = { source = "hashicorp/archive", version = "~> 2.4" }

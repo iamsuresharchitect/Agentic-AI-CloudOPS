@@ -1,0 +1,6 @@
+# Copy to backend.hcl (git-ignored) and set bucket/region, then: terraform init -backend-config=backend.hcl
+bucket       = "cloudops-tfstate-111111111111-ap-south-1" # output state_bucket of terraform/bootstrap
+key          = "cloudops/drill.tfstate"
+region       = "ap-south-1"
+use_lockfile = true # S3 native locking (Terraform >= 1.10)
+encrypt      = true

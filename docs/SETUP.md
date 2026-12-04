@@ -12,7 +12,7 @@ This guide sets up the whole CloudOps agent in one AWS sandbox account and one S
 
 - CloudShell is a Linux (bash) shell in the AWS console, **already signed in as you**: no access keys and no `aws configure`. Your console user needs admin rights in the sandbox account.
 - Only your **home folder (1 GB) survives** a restart; anything installed elsewhere disappears. The helper script `scripts/cloudshell_env.sh` handles this: run it at the start of **every** session (step 2).
-- Terraform's AWS provider is several hundred MB, so it is kept in `/tmp` and downloaded again each session (`tfinit`, about a minute). The Terraform **state** stays in your home folder.
+- Terraform's AWS provider is several hundred MB, so it is kept in `/tmp` and downloaded again each session (`tfinit`, about a minute). The Terraform **state** lives in an S3 bucket (step 8.0), so it survives CloudShell restarts and can be shared with your team.
 - A session closes after about 20–30 minutes without activity. If that happens mid-`apply`, reopen CloudShell, run the session script, `tfinit`, and run the same `tf apply` again.
 
 ---
@@ -174,6 +174,24 @@ Expected: `built build/lambda (about 14M)`.
 ## 8. Deploy the AWS side (Terraform)
 
 Deploy the agent stack **first**. The target roles trust the agent's roles, so those roles must already exist. Always use `tf` (from the session script) rather than plain `terraform`.
+
+### 8.0 State bucket (once per account)
+
+Terraform state for all stacks is kept in one S3 bucket. It is versioned, encrypted, private and TLS-only, and uses S3's built-in locking.
+
+```bash
+cd terraform/bootstrap
+echo 'region = "<REGION>"' > terraform.tfvars
+tfinit
+tf apply                       # 5 to add
+B=$(tf output -raw state_bucket); echo $B
+cd ~/cloudops
+for s in agent target drill; do
+  sed -e "s/cloudops-tfstate-111111111111-ap-south-1/$B/" -e "s/\"ap-south-1\"/\"<REGION>\"/" terraform/$s/backend.hcl.example > terraform/$s/backend.hcl
+done
+```
+
+The bootstrap stack's own small state stays in `terraform/bootstrap/terraform.tfstate` in your home folder. `tfinit` picks up each stack's `backend.hcl` automatically.
 
 ### 8a. Agent stack
 
@@ -493,5 +511,7 @@ aws s3 rb s3://cloudops-transcripts-<ACCOUNT_ID>-<REGION> --force
 aws secretsmanager delete-secret --secret-id cloudops/servicenow --force-delete-without-recovery
 aws secretsmanager delete-secret --secret-id cloudops/hmac --force-delete-without-recovery
 ```
+
+The state bucket (`terraform/bootstrap`) is protected the same way. Delete it last, if at all: `aws s3 rb s3://<state-bucket> --force` removes it, but versioned buckets also need their old versions deleted first, which is easiest from the S3 console with **Empty**.
 
 In ServiceNow, deactivate the Business Rule `CloudOps incident outbound` and the OAuth client `CloudOps Agent`.
