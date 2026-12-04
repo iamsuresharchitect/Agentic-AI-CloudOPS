@@ -59,37 +59,11 @@ The tests use moto, botocore stubs, an in-memory ServiceNow, and a local runner 
 the state machine (`tests/e2e/local_runner.py`). Infrastructure tests render the Terraform templates with
 `terraform console` (skipped if Terraform is not installed).
 
-## Deploy the PoC (Build / sandbox account)
+## Set it up
 
-Prerequisites: AWS CLI profile with admin rights in the sandbox account, Terraform ≥ 1.6, Python 3.12.
-
-1. **Config** — copy `config/settings.example.json` to `config/settings.json` (git-ignored) and fill in account ids,
-   regions, ServiceNow URL, allowlists and model (from Mumbai: `global.amazon.nova-2-lite-v1:0`, `bedrock_region`
-   `ap-south-1`).
-2. **Model check** — `AWS_PROFILE=<profile> CLOUDOPS_CONFIG=config/settings.json python -m cloudops.agent.brain --smoke`
-3. **Build the Lambda bundle** — `bash scripts/build_lambda.sh` (Linux wheels into `build/lambda`).
-4. **Target roles + SSM documents** (in each target account; IAM once, documents per region):
-   ```bash
-   cd terraform/target
-   terraform init
-   terraform workspace select -or-create ap-south-1
-   terraform apply -var region=ap-south-1 -var agent_account_id=<agent-account> -var 'allowed_services=["nginx","httpd","W3SVC"]'
-   # more regions: new workspace per region with -var create_roles=false
-   ```
-5. **Agent stack**:
-   ```bash
-   cd terraform/agent
-   terraform init
-   terraform apply -var region=ap-south-1 -var settings_file=../../config/settings.json      -var 'servicenow_egress_cidrs=["<snow-egress-ip>/32"]'
-   ```
-   Then put the ServiceNow OAuth client into secret `cloudops/servicenow` as `{"client_id": "...", "client_secret": "..."}`.
-   The outputs give the intake/approval URLs for ServiceNow.
-6. **ServiceNow** — follow [`servicenow/INSTALL.md`](servicenow/INSTALL.md), then run `scripts/snow_smoke.py`.
-7. **Drills** — [`docs/fault-drills.md`](docs/fault-drills.md) with execution disabled, then enable it:
-   `aws ssm put-parameter --name /cloudops/execution_enabled --value true --overwrite`
-   (Terraform ignores later changes to this value, so re-applying never flips it back.)
-
-Terraform state is local (git-ignored) for the sandbox PoC; use an S3 backend with locking before team use.
+Follow **[`docs/SETUP.md`](docs/SETUP.md)**: every command, in order, for **AWS CloudShell**. It covers
+Terraform (agent stack, target roles, drills), the ServiceNow configuration, the first end-to-end test, the fault
+drills, operations, troubleshooting and teardown.
 
 ## Extend it
 

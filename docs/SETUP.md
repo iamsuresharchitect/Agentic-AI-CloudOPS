@@ -1,12 +1,19 @@
-# CloudOps Agent: setup guide (sandbox)
+# CloudOps Agent: setup guide (AWS CloudShell)
 
-This guide sets up the whole CloudOps agent in one AWS sandbox account and one ServiceNow instance, then proves it with fault drills. Follow the steps in order. Every command is for **Windows PowerShell**, run from the repository root unless a step says otherwise.
+This guide sets up the whole CloudOps agent in one AWS sandbox account and one ServiceNow instance, using only **AWS CloudShell** and a browser. Then it proves the setup with fault drills. Follow the steps in order.
 
 - How it works: [`docs/architecture/cloudops-architecture.html`](architecture/cloudops-architecture.html)
 - Expected time: about 3 hours (most of it in ServiceNow, step 9).
 - Running cost in a sandbox: agent about $0.25/day idle (mostly the WAF), plus a few cents per investigation. Drill resources add about $3–4/day while they run (step 12).
 
 > **Use a sandbox account.** The agent only acts after an approval, but these steps create IAM roles that can restart servers and change Lambda settings in the target account.
+
+### About CloudShell
+
+- CloudShell is a Linux (bash) shell in the AWS console, **already signed in as you**: no access keys and no `aws configure`. Your console user needs admin rights in the sandbox account.
+- Only your **home folder (1 GB) survives** a restart; anything installed elsewhere disappears. The helper script `scripts/cloudshell_env.sh` handles this: run it at the start of **every** session (step 2).
+- Terraform's AWS provider is several hundred MB, so it is kept in `/tmp` and downloaded again each session (`tfinit`, about a minute). The Terraform **state** stays in your home folder.
+- A session closes after about 20–30 minutes without activity. If that happens mid-`apply`, reopen CloudShell, run the session script, `tfinit`, and run the same `tf apply` again.
 
 ---
 
@@ -18,77 +25,98 @@ You will reuse these values throughout. Write them down before you start.
 |---|---|---|
 | `<ACCOUNT_ID>` | AWS sandbox account id (hosts the agent and is also the target) | `123456789012` |
 | `<REGION>` | AWS region for the agent, the drills and Bedrock | `ap-south-1` |
-| `<PROFILE>` | AWS CLI profile name you create in step 3 | `cloudops-admin` |
 | `<SNOW>` | ServiceNow instance URL, no trailing slash | `https://dev12345.service-now.com` |
 | `<SNOW_IP>` | ServiceNow outbound IP, found in step 6 | `148.139.124.20` |
 | `<MODEL_ID>` | Bedrock model / inference profile, chosen in step 4 | `apac.amazon.nova-pro-v1:0` |
 
 ---
 
-## 1. Install the tools
+## 1. Open CloudShell and install the tools (once)
 
-```powershell
-winget install --id Git.Git -e
-winget install --id Python.Python.3.12 -e
-winget install --id Amazon.AWSCLI -e
-winget install --id Hashicorp.Terraform -e
+In the AWS console, switch to `<REGION>` (top right), then open **CloudShell** (the `>_` icon in the top bar). Check who you are:
+
+```bash
+aws sts get-caller-identity
 ```
 
-Close and reopen PowerShell, then check:
+It must show `<ACCOUNT_ID>`.
 
-```powershell
-git --version; python --version; aws --version; terraform version
+Install **Terraform** into your home folder, so it survives restarts:
+
+```bash
+TFV=1.17.2
+ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+mkdir -p ~/bin
+curl -sSLo /tmp/tf.zip "https://releases.hashicorp.com/terraform/${TFV}/terraform_${TFV}_linux_${ARCH}.zip"
+unzip -o -q /tmp/tf.zip terraform -d ~/bin && rm /tmp/tf.zip
+~/bin/terraform version
 ```
 
-You need Python 3.12 or later and Terraform 1.6 or later.
+Install **Python 3.12**. CloudShell's default Python is too old:
 
-## 2. Get the code
+```bash
+sudo dnf install -y python3.12 python3.12-pip
+python3.12 --version
+```
+
+If `dnf` cannot find `python3.12`, install it with `uv` instead. This puts it in your home folder:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+~/.local/bin/uv python install 3.12
+```
+
+In step 2, use `~/.local/bin/uv venv --python 3.12 .venv` instead of `python3.12 -m venv .venv`.
+
+## 2. Get the code (once)
 
 From GitHub:
 
-```powershell
-git clone https://github.com/iamsuresharchitect/Agentic-AI-CloudOPS.git
-cd Agentic-AI-CloudOPS
+```bash
+git clone https://github.com/iamsuresharchitect/Agentic-AI-CloudOPS.git ~/cloudops
+cd ~/cloudops
 git checkout feat/poc-phase1
 ```
 
-Or from the release zip: extract it, then `cd` into the extracted folder. The zip already contains `build\lambda`, so you can skip the build in step 7 if `pip` cannot reach the internet.
+Or from the release zip: in CloudShell choose **Actions → Upload file**, pick the zip, then:
 
-Create the Python environment and run the tests (about 5 minutes; all should pass):
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1          # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-python -m pip install --upgrade pip
-pip install -e ".[dev]"
-python -m pytest -q
+```bash
+mkdir -p ~/cloudops && cd ~/cloudops && unzip -q ~/cloudops-agent-*.zip && rm ~/cloudops-agent-*.zip
 ```
 
-## 3. AWS access
+The zip already contains `build/lambda`, so you can skip step 7 if `pip` cannot reach the internet.
 
-The setup needs an admin identity in the sandbox account. For example, an IAM user with `AdministratorAccess` and an access key for CLI use only. Store the key in a named profile:
+Create the Python environment:
 
-```powershell
-aws configure --profile <PROFILE>
-#   AWS Access Key ID:      (paste)
-#   AWS Secret Access Key:  (paste)
-#   Default region name:    <REGION>
-#   Default output format:  json
-aws sts get-caller-identity --profile <PROFILE>
+```bash
+python3.12 -m venv .venv
+. .venv/bin/activate
+pip install -q --upgrade pip
+pip install -q -e .
 ```
 
-The last command must print `<ACCOUNT_ID>`. Set the profile for this PowerShell window:
+Optional: install `pip install -e ".[dev]"` and run `python -m pytest -q` (about 5 minutes; all tests should pass). It needs about 400 MB of the 1 GB home folder.
 
-```powershell
-$env:AWS_PROFILE = "<PROFILE>"
+**Every new CloudShell session** starts with:
+
+```bash
+cd ~/cloudops && source scripts/cloudshell_env.sh
+```
+
+## 3. Region for commands
+
+CloudShell sets `AWS_REGION` to the console's region. Check it matches:
+
+```bash
+echo $AWS_REGION        # must print <REGION>
 ```
 
 ## 4. Choose the Bedrock model
 
-List the Nova models and inference profiles your account can use in `<REGION>`:
+List the Nova inference profiles your account can use in `<REGION>`:
 
-```powershell
-aws bedrock list-inference-profiles --region <REGION> --query "inferenceProfileSummaries[?contains(inferenceProfileId,'nova')].[inferenceProfileId,status]" --output table
+```bash
+aws bedrock list-inference-profiles --query "inferenceProfileSummaries[?contains(inferenceProfileId,'nova')].[inferenceProfileId,status]" --output table
 ```
 
 Pick one:
@@ -98,9 +126,9 @@ Pick one:
 
 ## 5. Write the agent configuration
 
-```powershell
-Copy-Item config\settings.example.json config\settings.json
-notepad config\settings.json
+```bash
+cp config/settings.example.json config/settings.json
+nano config/settings.json          # Ctrl+O, Enter to save; Ctrl+X to exit
 ```
 
 Edit these fields. The four fields that say `set-by-deploy` stay as they are; Terraform fills them in.
@@ -108,16 +136,15 @@ Edit these fields. The four fields that say `set-by-deploy` stay as they are; Te
 | Field | Set to |
 |---|---|
 | `accounts` | `{"Build": "<ACCOUNT_ID>"}` |
-| `regions` | `["<REGION>"]` (add more later; each needs step 9 of section 8) |
+| `regions` | `["<REGION>"]` (add more later; each needs the extra run in step 8b) |
 | `bedrock_region` | `<REGION>` |
 | `model_id` | `<MODEL_ID>` |
 | `snow_instance_url` | `<SNOW>` |
-| `allowed_instance_types` | Sizes your account allows. Free Tier accounts only allow `t3.micro`, `t3.small`, `c7i-flex.large` (check: `aws ec2 describe-instance-types --filters Name=free-tier-eligible,Values=true --query "InstanceTypes[].InstanceType" --region <REGION>`) |
+| `allowed_instance_types` | Sizes your account allows. Free Tier accounts only allow `t3.micro`, `t3.small`, `c7i-flex.large` (check: `aws ec2 describe-instance-types --filters Name=free-tier-eligible,Values=true --query "InstanceTypes[].InstanceType"`) |
 
 Check the model works (one tiny call, a fraction of a cent):
 
-```powershell
-$env:CLOUDOPS_CONFIG = "config\settings.json"
+```bash
 python -m cloudops.agent.brain --smoke
 ```
 
@@ -138,60 +165,62 @@ Note the IP as `<SNOW_IP>`. Run it 3–4 times: if the IP changes, list every IP
 
 ## 7. Build the Lambda package
 
-```powershell
-.\scripts\build_lambda.ps1
+```bash
+bash scripts/build_lambda.sh
 ```
 
-Expected: `built build\lambda (about 12 MB)`. It downloads Linux builds of the dependencies, so it works from Windows.
+Expected: `built build/lambda (about 14M)`.
 
 ## 8. Deploy the AWS side (Terraform)
 
-Deploy the agent stack **first**. The target roles trust the agent's roles, so those roles must already exist.
+Deploy the agent stack **first**. The target roles trust the agent's roles, so those roles must already exist. Always use `tf` (from the session script) rather than plain `terraform`.
 
 ### 8a. Agent stack
 
-```powershell
-cd terraform\agent
-Copy-Item terraform.tfvars.example terraform.tfvars
-notepad terraform.tfvars      # region = "<REGION>", servicenow_egress_cidrs = ["<SNOW_IP>/32"]
-terraform init
-terraform plan -out tfplan    # expect about 47 to add, 0 to change, 0 to destroy
-terraform apply tfplan
-terraform output
-cd ..\..
+```bash
+cd terraform/agent
+cp terraform.tfvars.example terraform.tfvars
+nano terraform.tfvars          # region = "<REGION>", servicenow_egress_cidrs = ["<SNOW_IP>/32"]
+tfinit
+tf plan -out tfplan            # expect about 47 to add, 0 to change, 0 to destroy
+tf apply tfplan
+tf output
+cd ~/cloudops
 ```
 
 Keep the outputs: `intake_url`, `approval_url`, `hmac_secret_name`, `servicenow_secret_name`.
 
 ### 8b. Target roles and SSM documents
 
-```powershell
-cd terraform\target
-Copy-Item terraform.tfvars.example terraform.tfvars
-notepad terraform.tfvars      # region = "<REGION>", agent_account_id = "<ACCOUNT_ID>", create_roles = true
-terraform init
-terraform workspace select -or-create <REGION>
-terraform plan -out tfplan    # expect 13 to add
-terraform apply tfplan
-cd ..\..
+```bash
+cd terraform/target
+cp terraform.tfvars.example terraform.tfvars
+nano terraform.tfvars          # region = "<REGION>", agent_account_id = "<ACCOUNT_ID>", create_roles = true
+tfinit
+tf workspace select -or-create <REGION>
+tf plan -out tfplan            # expect 13 to add
+tf apply tfplan
+cd ~/cloudops
 ```
+
+The selected workspace is forgotten when CloudShell restarts. Run `tf workspace select <REGION>` again before any later `tf` command in `terraform/target`.
 
 For **each additional region** the agent should investigate, add an SSM-documents-only run:
 
-```powershell
-cd terraform\target
-terraform workspace select -or-create <OTHER_REGION>
-terraform apply -var region=<OTHER_REGION> -var create_roles=false
-cd ..\..
+```bash
+cd terraform/target
+tf workspace select -or-create <OTHER_REGION>
+tf apply -var region=<OTHER_REGION> -var create_roles=false
+cd ~/cloudops
 ```
 
 ### 8c. Quick checks
 
-```powershell
+```bash
 # The firewall blocks everyone except ServiceNow: expect 403
-curl.exe -s -o NUL -w "%{http_code}`n" -X POST "<intake_url>"
+curl -s -o /dev/null -w "%{http_code}\n" -X POST "$(cd terraform/agent && tf output -raw intake_url)"
 # Kill switch exists and is off
-aws ssm get-parameter --name /cloudops/execution_enabled --query Parameter.Value --output text --region <REGION>
+aws ssm get-parameter --name /cloudops/execution_enabled --query Parameter.Value --output text
 ```
 
 ## 9. Set up ServiceNow
@@ -239,21 +268,21 @@ Keep the page with the **Client ID** and **Client secret** open for the next ste
 
 ### 9.6 Store the OAuth client in AWS
 
-In PowerShell (paste each value when asked; the secret is hidden):
+In CloudShell (paste each value when asked; the secret is hidden):
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\store_snow_secret.ps1 -Profile <PROFILE> -Region <REGION>
+```bash
+bash scripts/store_snow_secret.sh <REGION>
 ```
 
 Expected: a table with `cloudops/servicenow` and **Stored.**
 
 Check that the agent can log in to ServiceNow and read what it needs:
 
-```powershell
-python scripts\snow_check_agent.py <SNOW> <REGION>
+```bash
+python scripts/snow_check_agent.py <SNOW> <REGION>
 ```
 
-Expected: `OAuth token: OK`, then four `OK` lines. **TechOPS group** shows `NO ROWS` until step 9.1 is done.
+Expected: `OAuth token: OK`, then four `OK` lines.
 
 ### 9.7 Incident fields
 
@@ -292,33 +321,27 @@ Check that `<SNOW>/sys_dictionary_list.do?sysparm_query=name=u_cloudops_proposed
 
 ### 9.9 System properties
 
-Open each link and click **Submit**. Use the URLs from `terraform output` in step 8a.
+Open each link and click **Submit**. Use the URLs from `tf output` in step 8a.
 
 - `<SNOW>/sys_properties.do?sys_id=-1&sysparm_query=name=x_cloudops.intake_url^type=string^value=<intake_url>`
 - `<SNOW>/sys_properties.do?sys_id=-1&sysparm_query=name=x_cloudops.approval_url^type=string^value=<approval_url>`
 - `<SNOW>/sys_properties.do?sys_id=-1&sysparm_query=name=x_cloudops.techops_group^type=string^value=TechOPS%20Server%20Engineer%20Team`
 - `<SNOW>/sys_properties.do?sys_id=-1&sysparm_query=name=x_cloudops.trigger_category^type=string^value=Infrastructure`
 
-**Signing secret.** First copy it to the clipboard without displaying it:
-
-```powershell
-aws secretsmanager get-secret-value --secret-id cloudops/hmac --region <REGION> --query SecretString --output text | Set-Clipboard
-```
-
-Then open `<SNOW>/sys_properties.do?sys_id=-1&sysparm_query=name=x_cloudops.hmac_secret^type=string`, paste into **Value**, set **Read roles** to `admin`, and click **Submit**.
+**Signing secret.** In the AWS console, open **Secrets Manager → `cloudops/hmac` → Retrieve secret value**, and copy the value. Then open `<SNOW>/sys_properties.do?sys_id=-1&sysparm_query=name=x_cloudops.hmac_secret^type=string`, paste into **Value**, set **Read roles** to `admin`, and click **Submit**.
 
 ### 9.10 Scripts
 
-Copy each file's full content from the repository (**Ctrl+A**, **Ctrl+C**) into the Script field, replacing the template text.
+Copy each file's full content into the Script field, replacing the template text. To show a file in CloudShell, run `cat servicenow/script_include/CloudOpsAgentApi.js`, then select and copy the output. Or open the file on GitHub, in the `feat/poc-phase1` branch, and copy it from there.
 
-1. **Script Include**: open `<SNOW>/sys_script_include.do?sys_id=-1&sysparm_query=name=CloudOpsAgentApi` and paste `servicenow\script_include\CloudOpsAgentApi.js`. **Submit**.
-2. **Business Rule**: open `<SNOW>/sys_script.do?sys_id=-1&sysparm_query=name=CloudOps%20incident%20outbound^collection=incident^when=after^action_insert=true^action_update=true^advanced=true^order=1000`. On the **Advanced** tab, paste `servicenow\business_rule\cloudops_incident_outbound.js`. **Submit**.
+1. **Script Include**: open `<SNOW>/sys_script_include.do?sys_id=-1&sysparm_query=name=CloudOpsAgentApi` and paste `servicenow/script_include/CloudOpsAgentApi.js`. **Submit**.
+2. **Business Rule**: open `<SNOW>/sys_script.do?sys_id=-1&sysparm_query=name=CloudOps%20incident%20outbound^collection=incident^when=after^action_insert=true^action_update=true^advanced=true^order=1000`. On the **Advanced** tab, paste `servicenow/business_rule/cloudops_incident_outbound.js`. **Submit**.
 3. **Approve button**: open `<SNOW>/sys_ui_action.do?sys_id=-1&sysparm_query=name=Approve%20fix^table=incident^action_name=cloudops_approve_fix^form_button=true^show_update=true^active=true` and set Condition to:
    ```
    new CloudOpsAgentApi().isTechOps() && new CloudOpsAgentApi().hasPendingFix(current.getUniqueValue())
    ```
-   Paste `servicenow\ui_action\approve_fix.js` into Script. **Submit**.
-4. **Reject button**: same as step 3, using `name=Reject%20fix^…^action_name=cloudops_reject_fix` and `servicenow\ui_action\reject_fix.js`.
+   Paste `servicenow/ui_action/approve_fix.js` into Script. **Submit**.
+4. **Reject button**: same as step 3, using `name=Reject%20fix^…^action_name=cloudops_reject_fix` and `servicenow/ui_action/reject_fix.js`.
 
 ## 10. First end-to-end test (read-only)
 
@@ -340,8 +363,9 @@ With no tagged resources, the agent asks the caller one question. Assign the tic
 
 Watch the AWS side:
 
-```powershell
-aws stepfunctions list-executions --state-machine-arn arn:aws:states:<REGION>:<ACCOUNT_ID>:stateMachine:cloudops-incident --max-results 5 --query "executions[].[name,status]" --output table --region <REGION>
+```bash
+aws stepfunctions list-executions --state-machine-arn arn:aws:states:<REGION>:<ACCOUNT_ID>:stateMachine:cloudops-incident --max-results 5 --query "executions[].[name,status]" --output table
+python scripts/show_incident.py <INCIDENT_NUMBER>
 ```
 
 ## 11. Tag your resources
@@ -354,111 +378,108 @@ The agent finds resources by the **`Application`** and **`Environment`** tags, a
 
 These are a Linux web server (nginx), a Windows web server (IIS), a small database, an ECS service and a Lambda, all tagged `cloudops-drill` / `Build`.
 
-```powershell
-aws ec2 describe-vpcs --filters Name=isDefault,Values=true --query "Vpcs[].VpcId" --output text --region <REGION>
-aws ec2 describe-subnets --filters Name=default-for-az,Values=true --query "Subnets[].SubnetId" --output text --region <REGION>
-cd terraform\drill
-Copy-Item terraform.tfvars.example terraform.tfvars
-notepad terraform.tfvars      # region, vpc_id, two subnet_ids from the commands above
-terraform init
-terraform apply               # 18 resources; about 10 minutes (the database is slowest)
-terraform output
-cd ..\..
+```bash
+aws ec2 describe-vpcs --filters Name=isDefault,Values=true --query "Vpcs[].VpcId" --output text
+aws ec2 describe-subnets --filters Name=default-for-az,Values=true --query "Subnets[].SubnetId" --output text
+cd terraform/drill
+cp terraform.tfvars.example terraform.tfvars
+nano terraform.tfvars          # region, vpc_id, two subnet_ids from the commands above
+tfinit
+tf apply                       # 18 resources; about 10 minutes (the database is slowest)
+L=$(tf output -raw linux_instance_id); W=$(tf output -raw windows_instance_id); echo "$L $W"
+cd ~/cloudops
 ```
 
 Wait about 5 minutes for Windows to finish installing IIS. Then confirm both servers are `Online`:
 
-```powershell
-aws ssm describe-instance-information --query "InstanceInformationList[].[InstanceId,PingStatus,PlatformType]" --output table --region <REGION>
+```bash
+aws ssm describe-instance-information --query "InstanceInformationList[].[InstanceId,PingStatus,PlatformType]" --output table
 ```
 
 ### 12.2 Turn execution on (fixes still need an Approve click)
 
-```powershell
-aws ssm put-parameter --name /cloudops/execution_enabled --value true --overwrite --region <REGION>
+```bash
+aws ssm put-parameter --name /cloudops/execution_enabled --value true --overwrite
 ```
 
 ### 12.3 Run the drills
 
-For each drill: run the "Inject" command, raise an incident with **Category** `Infrastructure`, **Application** `cloudops-drill`, **Environment** `Build` and the description shown, then click **Approve fix** when it appears. Set `$L` and `$W` to the two instance ids first:
-
-```powershell
-$L = "<linux_instance_id>"; $W = "<windows_instance_id>"   # from terraform output in terraform\drill
-```
+For each drill: run the "Inject" command, raise an incident with **Category** `Infrastructure`, **Application** `cloudops-drill`, **Environment** `Build` and the description shown, then click **Approve fix** when it appears. `$L` and `$W` are the instance ids from step 12.1; in a new session, set them again with `cd terraform/drill && L=$(tf output -raw linux_instance_id); W=$(tf output -raw windows_instance_id); cd ~/cloudops`.
 
 | # | Inject | Description | Expected |
 |---|---|---|---|
-| 1 | `aws ec2 stop-instances --instance-ids $L --region <REGION>` | billing website is down | `ec2.start` → Resolved |
-| 2 | `aws ssm send-command --instance-ids $L --document-name AWS-RunShellScript --parameters "commands=systemctl stop nginx" --region <REGION>` | billing website not responding | `ec2.restart_service` (nginx) → Resolved |
-| 3 | `aws ssm send-command --instance-ids $W --document-name AWS-RunPowerShellScript --parameters "commands=Stop-Service W3SVC -Force" --region <REGION>` | windows website is down | `ec2.restart_service` (W3SVC) → Resolved |
-| 4 | `aws lambda update-function-configuration --function-name cloudops-drill-orders --environment "Variables={DRILL_MODE=bug}" --region <REGION>`, then call it 5 times: `aws lambda invoke --function-name cloudops-drill-orders --cli-binary-format raw-in-base64-out --payload '{}' out.json --region <REGION>` | orders API is failing | **No fix**: hand-over with category `application_issue` |
-| 5 | `aws lambda put-function-concurrency --function-name cloudops-drill-orders --reserved-concurrent-executions 0 --region <REGION>` | orders API returning 429 too many requests | `lambda.remove_reserved_concurrency` → Resolved (verification waits about 5 min) |
+| 1 | `aws ec2 stop-instances --instance-ids $L` | billing website is down | `ec2.start` → Resolved |
+| 2 | `aws ssm send-command --instance-ids $L --document-name AWS-RunShellScript --parameters 'commands=["systemctl stop nginx"]'` | billing website not responding | `ec2.restart_service` (nginx) → Resolved |
+| 3 | `aws ssm send-command --instance-ids $W --document-name AWS-RunPowerShellScript --parameters 'commands=["Stop-Service W3SVC -Force"]'` | windows website is down | `ec2.restart_service` (W3SVC) → Resolved |
+| 4 | `aws lambda update-function-configuration --function-name cloudops-drill-orders --environment "Variables={DRILL_MODE=bug}"`, then `for i in 1 2 3 4 5; do aws lambda invoke --function-name cloudops-drill-orders --cli-binary-format raw-in-base64-out --payload '{}' /tmp/out.json; done` | orders API is failing | **No fix**: hand-over with category `application_issue` |
+| 5 | `aws lambda put-function-concurrency --function-name cloudops-drill-orders --reserved-concurrent-executions 0` | orders API returning 429 too many requests | `lambda.remove_reserved_concurrency` → Resolved (verification waits about 5 min) |
 
 After drill 4, restore the Lambda:
 
-```powershell
-aws lambda update-function-configuration --function-name cloudops-drill-orders --environment "Variables={DRILL_MODE=ok}" --region <REGION>
+```bash
+aws lambda update-function-configuration --function-name cloudops-drill-orders --environment "Variables={DRILL_MODE=ok}"
 ```
 
-**To see the websites in a browser**, temporarily open port 80 to your own IP, then remove the rule:
+**To see the drill websites in your browser:** first open https://checkip.amazonaws.com **in your browser** to get your own public IP (CloudShell's IP is different). Then temporarily open port 80 to that IP, and remove the rule afterwards:
 
-```powershell
-$ip = (Invoke-RestMethod https://checkip.amazonaws.com).Trim()
-$sg = aws ec2 describe-security-groups --filters Name=group-name,Values=cloudops-drill --query "SecurityGroups[0].GroupId" --output text --region <REGION>
-aws ec2 authorize-security-group-ingress --group-id $sg --protocol tcp --port 80 --cidr "$ip/32" --region <REGION>
-aws ec2 describe-instances --instance-ids $L $W --query "Reservations[].Instances[].PublicIpAddress" --output text --region <REGION>
+```bash
+MYIP=<your-browser-ip>
+SG=$(aws ec2 describe-security-groups --filters Name=group-name,Values=cloudops-drill --query "SecurityGroups[0].GroupId" --output text)
+aws ec2 authorize-security-group-ingress --group-id $SG --protocol tcp --port 80 --cidr $MYIP/32
+aws ec2 describe-instances --instance-ids $L $W --query "Reservations[].Instances[].PublicIpAddress" --output text
 # ...browse to http://<public-ip>/ ...
-aws ec2 revoke-security-group-ingress --group-id $sg --protocol tcp --port 80 --cidr "$ip/32" --region <REGION>
+aws ec2 revoke-security-group-ingress --group-id $SG --protocol tcp --port 80 --cidr $MYIP/32
 ```
 
 ## 13. Day-to-day operations
 
 | Task | Command |
 |---|---|
-| Kill switch off (no fixes run, even if approved) | `aws ssm put-parameter --name /cloudops/execution_enabled --value false --overwrite --region <REGION>` |
+| Kill switch off (no fixes run, even if approved) | `aws ssm put-parameter --name /cloudops/execution_enabled --value false --overwrite` |
 | Kill switch on | same with `--value true` |
-| Change the model | Edit `model_id` in `config\settings.json`, then `cd terraform\agent; terraform apply` |
-| Deploy a code change | `.\scripts\build_lambda.ps1`, then `cd terraform\agent; terraform apply` |
-| Read the agent's findings for a ticket | `aws dynamodb scan --table-name cloudops-incidents --filter-expression "#n = :n" --expression-attribute-names "{\"#n\":\"number\"}" --expression-attribute-values "{\":n\":{\"S\":\"INC0010001\"}}" --region <REGION>` |
-| Full investigation transcripts | `aws s3 ls s3://cloudops-transcripts-<ACCOUNT_ID>-<REGION>/transcripts/ --recursive --region <REGION>` |
-| Lambda logs | CloudWatch → Log groups → `/aws/lambda/cloudops-investigate` (and the other `cloudops-*` functions) |
+| Show what the agent recorded for a ticket | `python scripts/show_incident.py INC0010001` |
+| Follow the agent's logs | `aws logs tail /aws/lambda/cloudops-investigate --since 1h --follow` (also `cloudops-intake`, `cloudops-execute`, `cloudops-closeout`) |
+| Full investigation transcripts | `aws s3 ls s3://cloudops-transcripts-<ACCOUNT_ID>-<REGION>/transcripts/ --recursive` |
+| Change the model | Edit `model_id` in `config/settings.json`, then `cd terraform/agent && tfinit && tf apply` |
+| Deploy a code change | `git pull`, `bash scripts/build_lambda.sh`, then `cd terraform/agent && tfinit && tf apply` |
 | Pause the drill resources overnight | `aws ec2 stop-instances --instance-ids $L $W`; `aws rds stop-db-instance --db-instance-identifier cloudops-drill-db` (AWS restarts a stopped database after 7 days) |
 
 ## 14. Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
-| ServiceNow events never arrive, and the WAF shows blocked requests | The instance's outbound IP is not in `servicenow_egress_cidrs`. Repeat step 6, add the IP(s), then `terraform apply` in `terraform\agent`. |
+| `terraform: command not found`, or `python` is the old version | You did not start the session with `source scripts/cloudshell_env.sh`. |
+| `No space left on device` | You ran plain `terraform`, which put the provider in your home folder. Remove `terraform/*/.terraform` and use `tf` / `tfinit`. |
+| Terraform says the workspace or providers are missing after a restart | Run `tfinit` (and in `terraform/target` also `tf workspace select <REGION>`). |
+| ServiceNow events never arrive, and the WAF shows blocked requests | The instance's outbound IP is not in `servicenow_egress_cidrs`. Repeat step 6, add the IP(s) to `terraform/agent/terraform.tfvars`, then `tf apply`. |
 | Intake returns **401 invalid signature** | `x_cloudops.hmac_secret` does not match the AWS secret. Copy it again (step 9.9). |
 | `snow_check_agent.py`: token OK but every call **403** | The OAuth client has no auth scope. Assign `useraccount` (step 9.5). |
 | Agent cannot create proposed fixes (**403** on `u_cloudops_proposed_fix`) | Role `u_cloudops_proposed_fix_user` missing on `cloudops.agent` (step 9.8). |
-| Fix succeeded but the ticket was not resolved ("rejected resolving") | The instance needs a different resolution code. Set `snow_resolution_code` in `config\settings.json` to a valid incident close code, then `terraform apply`. |
+| Fix succeeded but the ticket was not resolved ("rejected resolving") | The instance needs a different resolution code. Set `snow_resolution_code` in `config/settings.json` to a valid incident close code, then `tf apply` in `terraform/agent`. |
 | `RunInstances`: "not eligible for Free Tier" | The account is on the Free Tier plan. Use eligible sizes (step 5). |
 | Lambda fix refused: "below its minimum" | Small accounts have only 10 Lambda executions and AWS keeps 10 unreserved. The agent then proposes `remove_reserved_concurrency` instead. |
 | Agent says a server is not SSM-managed | Attach `AmazonSSMManagedInstanceCore` to the instance profile and check the instance has a route to SSM (internet or VPC endpoints). |
-| Git Bash mangles `/cloudops/...` parameter names | Use PowerShell, or prefix with `MSYS_NO_PATHCONV=1`. |
 
 ## 15. Tear down
 
 Remove the drill resources first, then the target roles, then the agent.
 
-```powershell
-cd terraform\drill;  terraform destroy; cd ..\..
-cd terraform\target; terraform workspace select <REGION>; terraform destroy; cd ..\..
+```bash
+cd ~/cloudops/terraform/drill  && tfinit && tf destroy
+cd ~/cloudops/terraform/target && tfinit && tf workspace select <REGION> && tf destroy
 ```
 
 The agent stack protects its state table and transcript bucket from accidental deletion. To remove everything:
 
-```powershell
-cd terraform\agent
-terraform state rm aws_dynamodb_table.state aws_s3_bucket.transcripts
-terraform destroy
-cd ..\..
-aws dynamodb delete-table --table-name cloudops-incidents --region <REGION>
-aws s3 rb s3://cloudops-transcripts-<ACCOUNT_ID>-<REGION> --force --region <REGION>
+```bash
+cd ~/cloudops/terraform/agent && tfinit
+tf state rm aws_dynamodb_table.state aws_s3_bucket.transcripts
+tf destroy
+aws dynamodb delete-table --table-name cloudops-incidents
+aws s3 rb s3://cloudops-transcripts-<ACCOUNT_ID>-<REGION> --force
 # Secrets are kept for 30 days after deletion; to redeploy sooner, delete them immediately:
-aws secretsmanager delete-secret --secret-id cloudops/servicenow --force-delete-without-recovery --region <REGION>
-aws secretsmanager delete-secret --secret-id cloudops/hmac --force-delete-without-recovery --region <REGION>
+aws secretsmanager delete-secret --secret-id cloudops/servicenow --force-delete-without-recovery
+aws secretsmanager delete-secret --secret-id cloudops/hmac --force-delete-without-recovery
 ```
 
 In ServiceNow, deactivate the Business Rule `CloudOps incident outbound` and the OAuth client `CloudOps Agent`.
