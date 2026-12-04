@@ -60,3 +60,27 @@ def test_roles_have_fixed_names_and_readonly_managed_policy():
 def test_fix_role_can_remove_lambda_reserved_concurrency(render_json):
     acts = {a for s in render_json(T / "fix-catalogue.json.tftpl", VARS)["Statement"] for a in _actions(s)}
     assert "lambda:DeleteFunctionConcurrency" in acts
+
+
+def _managed_condition(s):
+    cond = s.get("Condition", {})
+    return any(v.get(k) == "true" for v in cond.values() for k in v
+               if k in ("aws:ResourceTag/cloudops:managed", "ssm:resourceTag/cloudops:managed"))
+
+
+def test_every_fix_write_requires_the_opt_in_tag(render_json):
+    reads = {"ssm:GetCommandInvocation"}
+    for s in render_json(T / "fix-catalogue.json.tftpl", VARS)["Statement"]:
+        if s["Effect"] != "Allow" or set(_actions(s)) <= reads:
+            continue
+        resources = _resources(s)
+        if all(":document/" in r for r in resources):
+            continue  # documents themselves carry no tag; the instance statement below is tag-limited
+        assert _managed_condition(s), s.get("Sid")
+
+
+def test_fix_documents_and_instances_are_separate_statements(render_json):
+    for s in render_json(T / "fix-catalogue.json.tftpl", VARS)["Statement"]:
+        if "ssm:SendCommand" in _actions(s):
+            res = _resources(s)
+            assert all(":document/" in r for r in res) or all(":instance/" in r for r in res), s.get("Sid")

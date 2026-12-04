@@ -1,7 +1,8 @@
 {
   "Version": "2012-10-17",
   "Statement": [
-    {"Sid": "State", "Effect": "Allow", "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"], "Resource": "${table_arn}"},
+    {"Sid": "State", "Effect": "Allow", "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"], "Resource": "${table_arn}",
+     "Condition": {"ForAllValues:StringLike": {"dynamodb:LeadingKeys": ["inc#*"]}}},
     {"Sid": "Transcripts", "Effect": "Allow", "Action": "s3:PutObject", "Resource": "${bucket_arn}/*"},
     {"Sid": "Secrets", "Effect": "Allow", "Action": "secretsmanager:GetSecretValue", "Resource": ${jsonencode(secret_arns)}},
     {"Sid": "AssumeReadOnlyInTargets", "Effect": "Allow", "Action": "sts:AssumeRole", "Resource": ${jsonencode(readonly_role_arns)}},

@@ -8,9 +8,20 @@ import time
 from cloudops.handlers.common import (AlreadyExecuted, ExecutionDisabled, HashMismatch, deps, ensure_not_yielded,
                                       today)
 
+MANAGED_TAG = "cloudops:managed"
 BUDGET_SECONDS = 780  # Lambda timeout is 900 s; leave room to post notes and return
 from cloudops.models import ProposedAction
 from cloudops.snow import render
+
+
+def _live_tags(d, ref) -> dict:
+    """Tags read from AWS right now (never from the proposal, which the model wrote)."""
+    try:
+        client = d.factory.read_client("resourcegroupstaggingapi", ref.account_id, ref.region)
+        found = client.get_resources(ResourceARNList=[ref.arn]).get("ResourceTagMappingList", [])
+        return {t["Key"]: t["Value"] for t in (found[0].get("Tags", []) if found else [])}
+    except Exception:
+        return {}
 
 
 def handler(event, context):
@@ -38,6 +49,11 @@ def handler(event, context):
         except Exception as e:
             ok, stage = False, "blocked"
             d.snow.add_work_note(sys_id, f"[CloudOps Agent] {a.action_id} blocked: no longer allowed ({e}).")
+            break
+        if d.settings.require_managed_tag and _live_tags(d, a.target).get(MANAGED_TAG) != "true":
+            ok, stage = False, "blocked"
+            d.snow.add_work_note(sys_id, f"[CloudOps Agent] {a.action_id} blocked: {a.target.arn} is not tagged "
+                                         f"{MANAGED_TAG}=true, so the agent may not change it. Nothing was changed.")
             break
         if not d.store.consume_rate(a.target.arn, today(), d.settings.max_actions_per_resource_per_day):
             ok, stage = False, "blocked"

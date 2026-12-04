@@ -2,26 +2,31 @@
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "Ec2InstanceActionsOnTaggedInstances",
+      "Sid": "Ec2InstanceActionsOnOptedInInstances",
       "Effect": "Allow",
       "Action": ["ec2:StartInstances", "ec2:StopInstances", "ec2:RebootInstances", "ec2:ModifyInstanceAttribute"],
       "Resource": "arn:aws:ec2:*:${account_id}:instance/*",
-      "Condition": {"Null": {"aws:ResourceTag/Environment": "false"}}
+      "Condition": {"StringEquals": {"aws:ResourceTag/cloudops:managed": "true"}}
     },
     {
-      "Sid": "Ec2GrowVolumes",
+      "Sid": "Ec2GrowOptedInVolumes",
       "Effect": "Allow",
       "Action": "ec2:ModifyVolume",
-      "Resource": "arn:aws:ec2:*:${account_id}:volume/*"
+      "Resource": "arn:aws:ec2:*:${account_id}:volume/*",
+      "Condition": {"StringEquals": {"aws:ResourceTag/cloudops:managed": "true"}}
     },
     {
-      "Sid": "RunFixDocumentsOnly",
+      "Sid": "UseFixDocumentsOnly",
       "Effect": "Allow",
       "Action": "ssm:SendCommand",
-      "Resource": [
-        "arn:aws:ssm:*:${account_id}:document/CloudOps-Fix-*",
-        "arn:aws:ec2:*:${account_id}:instance/*"
-      ]
+      "Resource": "arn:aws:ssm:*:${account_id}:document/CloudOps-Fix-*"
+    },
+    {
+      "Sid": "RunFixDocumentsOnOptedInInstances",
+      "Effect": "Allow",
+      "Action": "ssm:SendCommand",
+      "Resource": "arn:aws:ec2:*:${account_id}:instance/*",
+      "Condition": {"StringEquals": {"ssm:resourceTag/cloudops:managed": "true"}}
     },
     {
       "Sid": "ReadFixCommandResults",
@@ -30,24 +35,25 @@
       "Resource": "*"
     },
     {
-      "Sid": "EcsServiceUpdates",
+      "Sid": "EcsUpdateOptedInServices",
       "Effect": "Allow",
       "Action": "ecs:UpdateService",
-      "Resource": "arn:aws:ecs:*:${account_id}:service/*"
+      "Resource": "arn:aws:ecs:*:${account_id}:service/*",
+      "Condition": {"StringEquals": {"aws:ResourceTag/cloudops:managed": "true"}}
     },
     {
-      "Sid": "RdsRebootAndStorage",
+      "Sid": "RdsRebootAndStorageOnOptedInDatabases",
       "Effect": "Allow",
       "Action": ["rds:RebootDBInstance", "rds:ModifyDBInstance"],
       "Resource": "arn:aws:rds:*:${account_id}:db:*",
-      "Condition": {"Null": {"aws:ResourceTag/Environment": "false"}}
+      "Condition": {"StringEquals": {"aws:ResourceTag/cloudops:managed": "true"}}
     },
     {
-      "Sid": "LambdaConfig",
+      "Sid": "LambdaConfigOnOptedInFunctions",
       "Effect": "Allow",
       "Action": ["lambda:PutFunctionConcurrency", "lambda:DeleteFunctionConcurrency", "lambda:UpdateFunctionConfiguration"],
       "Resource": "arn:aws:lambda:*:${account_id}:function:*",
-      "Condition": {"Null": {"aws:ResourceTag/Environment": "false"}}
+      "Condition": {"StringEquals": {"aws:ResourceTag/cloudops:managed": "true"}}
     }
   ]
 }

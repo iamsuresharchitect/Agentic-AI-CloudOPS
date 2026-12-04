@@ -30,7 +30,8 @@ class Settings(BaseModel):
     techops_group: str = "TechOPS Server Engineer Team"
     agent_user: str = "cloudops.agent"
     trigger_category: str = "Infrastructure"
-    snow_resolution_code: str = "Solution provided"  # must be a valid incident close_code on the instance
+    snow_resolution_code: str = "Solution provided"
+    require_managed_tag: bool = True  # only change resources tagged cloudops:managed=true (also enforced by IAM)  # must be a valid incident close_code on the instance
     allowed_services: list[str] = Field(default_factory=list)
     allowed_instance_types: list[str] = Field(default_factory=list)
     cleanup_path_sets: dict[str, list[str]] = Field(default_factory=dict)

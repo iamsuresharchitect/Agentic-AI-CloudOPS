@@ -11,7 +11,7 @@ terraform {
 provider "aws" {
   region = var.region
   default_tags {
-    tags = { Application = "cloudops-drill", Environment = "Build" }
+    tags = { Application = "cloudops-drill", Environment = "Build", "cloudops:managed" = "true" }
   }
 }
 
@@ -80,8 +80,11 @@ resource "aws_instance" "linux_web" {
   subnet_id              = var.subnet_ids[0]
   vpc_security_group_ids = [aws_security_group.drill.id]
   iam_instance_profile   = aws_iam_instance_profile.instance.name
-  user_data              = "#!/bin/bash\ndnf install -y nginx\nsystemctl enable --now nginx\n"
-  tags                   = { Name = "cloudops-drill-linux-web", Services = "nginx" }
+  root_block_device {
+    tags = { "cloudops:managed" = "true" } # lets ec2.extend_volume grow the root volume
+  }
+  user_data = "#!/bin/bash\ndnf install -y nginx\nsystemctl enable --now nginx\n"
+  tags      = { Name = "cloudops-drill-linux-web", Services = "nginx" }
 }
 
 resource "aws_instance" "windows_web" {
@@ -90,8 +93,11 @@ resource "aws_instance" "windows_web" {
   subnet_id              = var.subnet_ids[1]
   vpc_security_group_ids = [aws_security_group.drill.id]
   iam_instance_profile   = aws_iam_instance_profile.instance.name
-  user_data              = "<powershell>\nInstall-WindowsFeature -Name Web-Server\nSet-Service W3SVC -StartupType Automatic\nStart-Service W3SVC\n</powershell>"
-  tags                   = { Name = "cloudops-drill-windows-web", Services = "W3SVC" }
+  root_block_device {
+    tags = { "cloudops:managed" = "true" } # lets ec2.extend_volume grow the root volume
+  }
+  user_data = "<powershell>\nInstall-WindowsFeature -Name Web-Server\nSet-Service W3SVC -StartupType Automatic\nStart-Service W3SVC\n</powershell>"
+  tags      = { Name = "cloudops-drill-windows-web", Services = "W3SVC" }
 }
 
 # ---------- RDS (single-AZ) ----------

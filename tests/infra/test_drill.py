@@ -5,7 +5,7 @@ from tests.infra.conftest import TF
 
 def test_drill_default_tags_build_and_app():
     text = (TF / "drill" / "main.tf").read_text(encoding="utf-8")
-    assert 'tags = { Application = "cloudops-drill", Environment = "Build" }' in text
+    assert 'tags = { Application = "cloudops-drill", Environment = "Build", "cloudops:managed" = "true" }' in text
 
 
 def test_drill_instances_ssm_managed_linux_and_windows():
@@ -27,3 +27,8 @@ def test_drill_ecs_can_pull_public_image_without_nat_and_no_password_prompt():
     text = (TF / "drill" / "main.tf").read_text(encoding="utf-8")
     assert "assign_public_ip = true" in text
     assert 'variable "db_password"' not in text and "random_password.db.result" in text
+
+
+def test_drill_resources_opt_in_to_agent_changes():
+    text = (TF / "drill" / "main.tf").read_text(encoding="utf-8")
+    assert '"cloudops:managed" = "true"' in text

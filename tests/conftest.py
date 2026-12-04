@@ -26,6 +26,7 @@ def settings_dict():
         "cleanup_path_sets": {"linux_logs": ["/var/log/app", "/tmp"], "windows_temp": ["C:\Windows\Temp"]},
         "state_table": "cloudops-incidents",
         "transcript_bucket": "cloudops-transcripts",
+        "require_managed_tag": False,  # tests opt in explicitly where they test the tag check
     }
 
 

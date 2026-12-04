@@ -370,7 +370,15 @@ python scripts/show_incident.py <INCIDENT_NUMBER>
 
 ## 11. Tag your resources
 
-The agent finds resources by the **`Application`** and **`Environment`** tags, and checks the OS services listed in an instance's **`Services`** tag (comma-separated, e.g. `nginx` or `W3SVC`). EC2 instances must be **SSM-managed**, with the `AmazonSSMManagedInstanceCore` policy on their instance profile, for in-server checks and service restarts.
+The agent finds resources by the **`Application`** and **`Environment`** tags, and checks the OS services listed in an instance's **`Services`** tag (comma-separated, e.g. `nginx` or `W3SVC`).
+
+The agent may only **change** resources that opt in with the tag **`cloudops:managed=true`**: EC2 instances, their EBS volumes (for disk growth), ECS services, RDS databases and Lambda functions. Without it, the agent still investigates and explains, but every fix is refused, by IAM and by the agent itself ("not tagged cloudops:managed=true"). To opt in an instance and its volumes:
+
+```bash
+aws ec2 create-tags --resources <instance-id> <volume-id> --tags Key=cloudops:managed,Value=true
+```
+
+ EC2 instances must be **SSM-managed**, with the `AmazonSSMManagedInstanceCore` policy on their instance profile, for in-server checks and service restarts.
 
 ## 12. Fault drills
 

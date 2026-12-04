@@ -127,3 +127,11 @@ def test_exec_failed_has_its_own_closeout(render_json):
     assert {x["Next"] for x in c["Choices"]} | {c["Default"]} == {
         "Closeout_resolve", "Closeout_blocked", "Closeout_exec_failed", "Closeout_verify_failed"}
     assert '"exec_failed"' in tf("main.tf")
+
+
+def test_agent_role_cannot_touch_rate_limit_items(render_json):
+    doc = render_json(A / "policies/agent.json.tftpl", {
+        "table_arn": "arn:t", "bucket_arn": "arn:b", "secret_arns": ["s"], "readonly_role_arns": ["r"],
+        "bedrock_arns": ["m"], "state_machine_arn": "sm"})
+    state = next(s for s in doc["Statement"] if s["Sid"] == "State")
+    assert state["Condition"]["ForAllValues:StringLike"]["dynamodb:LeadingKeys"] == ["inc#*"]

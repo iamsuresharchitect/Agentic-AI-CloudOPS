@@ -12,6 +12,7 @@
   "agent_user": "cloudops.agent",
   "trigger_category": "Infrastructure",
   "snow_resolution_code": "Solution provided",
+  "require_managed_tag": true,
   "allowed_services": ["nginx", "httpd", "W3SVC"],
   "allowed_instance_types": ["t3.micro", "t3.small", "c7i-flex.large"],
   "cleanup_path_sets": {"linux_logs": ["/var/log", "/tmp", "/var/tmp"], "windows_temp": ["C:/Windows/Temp"]},

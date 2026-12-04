@@ -215,3 +215,12 @@ def test_aws_error_during_execute_is_reported_cleanly(env, monkeypatch):
     assert env.snow.proposals[-1]["status"] == "failed"
     closeout.handler({**ev, "mode": "exec_failed"}, None)
     assert "could not be completed" in env.snow.notes[-1]
+
+
+def test_execute_blocks_target_without_opt_in_tag(env):
+    env.settings.require_managed_tag = True
+    iid = make_instance(env.factory, BUILD_ACCT, R)["InstanceId"]
+    env.factory.read_client("ec2", BUILD_ACCT, R).stop_instances(InstanceIds=[iid])
+    out = execute.handler(approved(env, iid), None)
+    assert out["ok"] is False and out["stage"] == "blocked"
+    assert "cloudops:managed" in env.snow.notes[-1]
