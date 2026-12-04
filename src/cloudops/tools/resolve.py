@@ -75,18 +75,49 @@ def _by_tags(f, account, region, application, environment) -> list[ResourceRef]:
     return refs
 
 
+_LIVE_STATES = {"Name": "instance-state-name", "Values": ["pending", "running", "stopping", "stopped"]}
+_GONE = {"InvalidInstanceID.NotFound", "DBInstanceNotFound", "ResourceNotFoundException", "ClusterNotFoundException",
+         "ServiceNotFoundException"}
+
+
 def _ec2_filters(identifier: str) -> list[list[dict]]:
     if _INSTANCE_ID.match(identifier):
-        return [[{"Name": "instance-id", "Values": [identifier]}]]
+        found = [[{"Name": "instance-id", "Values": [identifier]}]]
+    else:
+        try:
+            ipaddress.ip_address(identifier)
+            found = [[{"Name": "private-ip-address", "Values": [identifier]}],
+                     [{"Name": "ip-address", "Values": [identifier]}]]
+        except ValueError:
+            found = [[{"Name": "tag:Name", "Values": [identifier]}],
+                     [{"Name": "private-dns-name", "Values": [identifier]}],
+                     [{"Name": "dns-name", "Values": [identifier]}]]
+    return [flt + [_LIVE_STATES] for flt in found]  # terminated instances stay visible in AWS for a while
+
+
+def _still_exists(f, ref: ResourceRef) -> bool:
+    """The tag index lags behind deletions; drop resources that are gone. Unknown errors keep the resource."""
     try:
-        ipaddress.ip_address(identifier)
-        return [[{"Name": "private-ip-address", "Values": [identifier]}],
-                [{"Name": "ip-address", "Values": [identifier]}]]
-    except ValueError:
-        pass
-    return [[{"Name": "tag:Name", "Values": [identifier]}],
-            [{"Name": "private-dns-name", "Values": [identifier]}],
-            [{"Name": "dns-name", "Values": [identifier]}]]
+        c = f.read_client({"elb": "elbv2"}.get(ref.service, ref.service), ref.account_id, ref.region)
+        if ref.service == "ec2":
+            inst = c.describe_instances(InstanceIds=[ref.arn.rsplit("/", 1)[-1]])["Reservations"]
+            states = [i["State"]["Name"] for r in inst for i in r["Instances"]]
+            return bool(states) and states[0] not in ("terminated", "shutting-down")
+        if ref.service == "ecs":
+            parts = ref.arn.split(":", 5)[5].split("/")
+            cluster, name = (parts[1], parts[2]) if len(parts) == 3 else ("default", parts[1])
+            svcs = c.describe_services(cluster=cluster, services=[name]).get("services", [])
+            return bool(svcs) and svcs[0].get("status") == "ACTIVE"
+        if ref.service == "rds":
+            return bool(c.describe_db_instances(DBInstanceIdentifier=ref.arn.rsplit(":", 1)[-1])["DBInstances"])
+        if ref.service == "lambda":
+            c.get_function_configuration(FunctionName=ref.arn.split(":function:", 1)[1].split(":")[0])
+            return True
+    except ClientError as e:
+        return e.response["Error"]["Code"] not in _GONE
+    except Exception:
+        return True
+    return True
 
 
 def _by_identifier(f, account, region, identifier) -> list[ResourceRef]:
@@ -133,4 +164,6 @@ def resolve_resources(
                         found[ref.arn] = ref
                         if "Application" not in ref.tags:
                             untagged.append(ref.arn)
-    return ResolveResult(resources=list(found.values()), untagged=untagged, searched=searched)
+    live = [r for r in found.values() if _still_exists(f, r)]
+    live_arns = {r.arn for r in live}
+    return ResolveResult(resources=live, untagged=[a for a in untagged if a in live_arns], searched=searched)

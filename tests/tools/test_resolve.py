@@ -67,3 +67,28 @@ def test_service_for_arn_handles_colon_style_resource_ids():
     assert _service_for_arn("arn:aws:lambda:ap-south-1:111111111111:function:cloudops-drill-orders") == "lambda"
     assert _service_for_arn("arn:aws:ec2:ap-south-1:111111111111:instance/i-1") == "ec2"
     assert _service_for_arn("arn:aws:rds:ap-south-1:111111111111:subgrp:x") is None
+
+
+def test_terminated_instance_is_not_resolved_by_tags(aws, settings):
+    gone = make_instance(aws, BUILD_ACCT, "us-east-1", APP)
+    live = make_instance(aws, BUILD_ACCT, "us-east-1", APP)
+    aws.read_client("ec2", BUILD_ACCT, "us-east-1").terminate_instances(InstanceIds=[gone["InstanceId"]])
+    r = resolve_resources(aws, settings, "billing", Environment.BUILD, [])
+    ids = [x.arn.rsplit("/", 1)[-1] for x in r.resources]
+    assert live["InstanceId"] in ids and gone["InstanceId"] not in ids
+
+
+def test_terminated_instance_is_not_resolved_by_name_or_id(aws, settings):
+    gone = make_instance(aws, BUILD_ACCT, "us-east-1", {**APP, "Name": "old-web"})
+    aws.read_client("ec2", BUILD_ACCT, "us-east-1").terminate_instances(InstanceIds=[gone["InstanceId"]])
+    assert resolve_resources(aws, settings, None, Environment.BUILD, ["old-web"]).resources == []
+    assert resolve_resources(aws, settings, None, Environment.BUILD, [gone["InstanceId"]]).resources == []
+
+
+def test_deleted_ecs_service_is_not_resolved(aws, settings, monkeypatch):
+    import cloudops.tools.resolve as rv
+    arn = f"arn:aws:ecs:us-east-1:{BUILD_ACCT}:service/c1/web"
+    monkeypatch.setattr(rv, "_by_tags", lambda f, a, reg, app, env: [
+        rv.ResourceRef(account_id=a, region=reg, service="ecs", arn=arn, tags={})] if reg == "us-east-1" else [])
+    # no such cluster/service exists in moto -> it must be dropped
+    assert resolve_resources(aws, settings, "billing", Environment.BUILD, []).resources == []
