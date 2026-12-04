@@ -180,15 +180,17 @@ Deploy the agent stack **first**. The target roles trust the agent's roles, so t
 ```bash
 cd terraform/agent
 cp terraform.tfvars.example terraform.tfvars
-nano terraform.tfvars          # region = "<REGION>", servicenow_egress_cidrs = ["<SNOW_IP>/32"]
+nano terraform.tfvars          # region = "<REGION>", servicenow_egress_cidrs = ["<SNOW_IP>/32"], alert_email = "<you@company>"
 tfinit
-tf plan -out tfplan            # expect about 47 to add, 0 to change, 0 to destroy
+tf plan -out tfplan            # expect about 62 to add (63 with alert_email), 0 to change, 0 to destroy
 tf apply tfplan
 tf output
 cd ~/cloudops
 ```
 
-Keep the outputs: `intake_url`, `approval_url`, `hmac_secret_name`, `servicenow_secret_name`.
+Keep the outputs: `intake_url`, `approval_url`, `hmac_secret_name`, `servicenow_secret_name`, `dashboard_url`.
+
+**Alerts:** if you set `alert_email`, AWS sends a "Subscription Confirmation" email: click **Confirm subscription**, or you will get no alarms. The alarms cover failed or timed-out workflows, Lambda errors and throttles, and Bedrock throttling. `dashboard_url` opens the `cloudops-agent` CloudWatch dashboard.
 
 ### 8b. Target roles and SSM documents
 
@@ -446,7 +448,9 @@ aws ec2 revoke-security-group-ingress --group-id $SG --protocol tcp --port 80 --
 | Kill switch off (no fixes run, even if approved) | `aws ssm put-parameter --name /cloudops/execution_enabled --value false --overwrite` |
 | Kill switch on | same with `--value true` |
 | Show what the agent recorded for a ticket | `python scripts/show_incident.py INC0010001` |
-| Follow the agent's logs | `aws logs tail /aws/lambda/cloudops-investigate --since 1h --follow` (also `cloudops-intake`, `cloudops-execute`, `cloudops-closeout`) |
+| Follow the agent's logs | `aws logs tail /cloudops/lambda/investigate --since 1h --follow` (also `intake`, `execute`, `closeout`, `approval-callback`; kept 30 days) |
+| See the agent's health | `cd terraform/agent && tf output -raw dashboard_url` (CloudWatch dashboard `cloudops-agent`) |
+| Which alarms are firing | `aws cloudwatch describe-alarms --alarm-name-prefix cloudops- --state-value ALARM --query "MetricAlarms[].AlarmName"` |
 | Full investigation transcripts | `aws s3 ls s3://cloudops-transcripts-<ACCOUNT_ID>-<REGION>/transcripts/ --recursive` |
 | Change the model | Edit `model_id` in `config/settings.json`, then `cd terraform/agent && tfinit && tf apply` |
 | Deploy a code change | `git pull`, `bash scripts/build_lambda.sh`, then `cd terraform/agent && tfinit && tf apply` |

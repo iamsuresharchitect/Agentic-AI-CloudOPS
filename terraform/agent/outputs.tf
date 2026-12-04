@@ -29,3 +29,11 @@ output "agent_role_name" {
 output "executor_role_name" {
   value = aws_iam_role.executor.name
 }
+
+output "alerts_topic_arn" {
+  value = aws_sns_topic.alerts.arn
+}
+
+output "dashboard_url" {
+  value = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/${aws_cloudwatch_dashboard.agent.dashboard_name}"
+}

@@ -22,3 +22,15 @@ variable "lambda_bundle_dir" {
   type        = string
   default     = "../../build/lambda"
 }
+
+variable "alert_email" {
+  description = "Email address for CloudOps agent alarms (confirm the subscription email AWS sends). Empty = no email."
+  type        = string
+  default     = ""
+}
+
+variable "log_retention_days" {
+  description = "How long the agent's Lambda logs are kept."
+  type        = number
+  default     = 30
+}

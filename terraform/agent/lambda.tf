@@ -21,5 +21,9 @@ resource "aws_lambda_function" "fn" {
       each.key == "intake" ? { STATE_MACHINE_ARN = local.state_machine_arn } : {},
     )
   }
+  logging_config {
+    log_format = "Text"
+    log_group  = aws_cloudwatch_log_group.fn[each.key].name # 30-day retention (monitoring.tf)
+  }
   depends_on = [aws_iam_role_policy_attachment.basic]
 }

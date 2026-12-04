@@ -2,4 +2,5 @@
 region                  = "ap-south-1"
 settings_file           = "../../config/settings.json"
 servicenow_egress_cidrs = ["203.0.113.10/32"] # your ServiceNow instance's outbound IP(s)
+alert_email             = "" # e.g. "ops-team@example.com"; confirm the email AWS sends
 # lambda_bundle_dir     = "../../build/lambda"
