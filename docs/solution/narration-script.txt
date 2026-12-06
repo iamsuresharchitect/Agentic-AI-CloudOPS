@@ -1,0 +1,29 @@
+CloudOps agent: packet flow narration (voice: Microsoft Zira, Windows built-in)
+
+[00-overview.png]  This is the CloudOps agent: one governed AI engineer for AWS. It reads an incident from ServiceNow, investigates the AWS resources behind it, proposes a fix, waits for the TechOPS team to approve, then applies and verifies that fix. Let's follow one incident, step by step.
+
+[01.png]  Step one. A caller reports that the billing website is down. The incident is raised with category Infrastructure, and the Application and Environment fields that identify the system.
+
+[02.png]  Step two. A ServiceNow business rule picks up the incident. It signs the event with an H MAC signature, using a shared secret, and posts it over HTTPS to the agent's intake endpoint.
+
+[03.png]  Step three. AWS W A F admits requests only from ServiceNow's IP address. The intake function then checks the signature and the timestamp, and reads the ticket again from ServiceNow rather than trusting the message body.
+
+[04.png]  Step four. Intake starts one Step Functions run for this incident, and assigns the ticket to the agent, so everyone can see that work has started.
+
+[05.png]  Step five. The investigate function assumes a read-only role in the target account. It finds the resources by their Application and Environment tags, and runs a deterministic health sweep: server state, services, containers, databases, and Lambda errors and throttles.
+
+[06.png]  Step six. Amazon Nova, on Bedrock, reasons over that evidence. It can call read-only tools and playbooks, but it cannot change anything. It finishes by submitting structured findings: the root cause, and either a proposed fix or a clear reason why it cannot fix the problem.
+
+[07.png]  Step seven. The findings and the proposed fix are written back to ServiceNow. The workflow now pauses and waits for a human decision, for up to four hours.
+
+[08.png]  Step eight. A TechOPS engineer reviews the proposal: what will change, on which resource, and why. Only members of the TechOPS group see the Approve fix and Reject fix buttons.
+
+[09.png]  Step nine. The approval is signed and sent to the approval endpoint. The agent checks that the approver is in the TechOPS group, and that the proposal has not changed since it was shown.
+
+[10.png]  Step ten. The approval resumes the paused workflow. It carries a hash of the exact action that was approved, so nothing different can be run in its place.
+
+[11.png]  Step eleven. The execute function checks the kill switch, and that the resource is opted in with the tag cloudops managed equals true. It checks the live state again, assumes the fix role, runs the action once, and then verifies that the problem is really gone.
+
+[12.png]  Step twelve. Close out writes what was done, in plain English, and resolves the ticket. If anything failed, was rejected, or was blocked, the ticket is handed to TechOPS with the reason instead.
+
+[99-architecture.png]  That is the full flow. The AI only reads and reasons. A human approves every change. And a deterministic executor, with its own tightly scoped role, applies only what was approved, and proves the result.

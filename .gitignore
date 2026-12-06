@@ -16,3 +16,7 @@ tfplan
 config/snow-admin.json
 dist/
 backend.hcl
+
+# solution pack build intermediates
+docs/solution/build/frames/
+docs/solution/build/audio/
