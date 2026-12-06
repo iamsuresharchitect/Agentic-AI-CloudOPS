@@ -449,14 +449,19 @@ aws ec2 create-tags --resources <instance-id> <volume-id> --tags Key=cloudops:ma
 
 These are a Linux web server (nginx), a Windows web server (IIS), a small database, an ECS service and a Lambda, all tagged `cloudops-drill` / `Build`.
 
+They go into the account's **default VPC** (two of its default subnets, which have outbound internet for SSM, nginx and the ECS image). Check it exists:
+
 ```bash
-aws ec2 describe-vpcs --filters Name=isDefault,Values=true --query "Vpcs[].VpcId" --output text
-aws ec2 describe-subnets --filters Name=default-for-az,Values=true --query "Subnets[].SubnetId" --output text
-cd terraform/drill
-cp terraform.tfvars.example terraform.tfvars
-nano terraform.tfvars          # region, vpc_id, two subnet_ids from the commands above
-tfinit
-tf apply                       # 18 resources; about 10 minutes (the database is slowest)
+aws ec2 describe-vpcs --filters Name=isDefault,Values=true --query "Vpcs[].VpcId" --output text   # prints vpc-...
+```
+
+If it prints nothing, there is no default VPC: set `vpc_id` and two `subnet_ids` with outbound internet in `terraform.tfvars` (see the comments in it).
+
+```bash
+cd ~/cloudops-agentic-ai-poc/terraform/drill
+sed "s/\"ap-south-1\"/\"$REGION\"/" terraform.tfvars.example > terraform.tfvars
+tf plan -out tfplan            # expect 18 to add
+tf apply tfplan                # about 10 minutes (the database is slowest)
 L=$(tf output -raw linux_instance_id); W=$(tf output -raw windows_instance_id); echo "$L $W"
 cd ~/cloudops-agentic-ai-poc
 ```

@@ -21,12 +21,39 @@ variable "region" {
 }
 
 variable "vpc_id" {
-  type = string
+  description = "Leave empty to use the account's default VPC."
+  type        = string
+  default     = ""
 }
 
 variable "subnet_ids" {
-  description = "At least two subnets with outbound access (NAT or VPC endpoints for SSM)."
+  description = "Two subnets with outbound access (internet, NAT or VPC endpoints for SSM). Leave empty to use two default subnets of the default VPC."
   type        = list(string)
+  default     = []
+}
+
+# ---------- Network: given VPC/subnets, or the default VPC ----------
+
+data "aws_vpc" "default" {
+  count   = var.vpc_id == "" ? 1 : 0
+  default = true
+}
+
+data "aws_subnets" "default" {
+  count = length(var.subnet_ids) == 0 ? 1 : 0
+  filter {
+    name   = "vpc-id"
+    values = [var.vpc_id != "" ? var.vpc_id : data.aws_vpc.default[0].id]
+  }
+  filter {
+    name   = "default-for-az"
+    values = ["true"]
+  }
+}
+
+locals {
+  vpc_id     = var.vpc_id != "" ? var.vpc_id : data.aws_vpc.default[0].id
+  subnet_ids = length(var.subnet_ids) > 0 ? var.subnet_ids : slice(sort(data.aws_subnets.default[0].ids), 0, 2)
 }
 
 resource "random_password" "db" {
@@ -66,7 +93,7 @@ resource "aws_iam_instance_profile" "instance" {
 resource "aws_security_group" "drill" {
   name        = "cloudops-drill"
   description = "cloudops drill (no inbound; SSM only)"
-  vpc_id      = var.vpc_id
+  vpc_id      = local.vpc_id
   egress {
     from_port   = 0
     to_port     = 0
@@ -78,7 +105,7 @@ resource "aws_security_group" "drill" {
 resource "aws_instance" "linux_web" {
   ami                    = data.aws_ssm_parameter.linux_ami.value
   instance_type          = "t3.small"
-  subnet_id              = var.subnet_ids[0]
+  subnet_id              = local.subnet_ids[0]
   vpc_security_group_ids = [aws_security_group.drill.id]
   iam_instance_profile   = aws_iam_instance_profile.instance.name
   root_block_device {
@@ -91,7 +118,7 @@ resource "aws_instance" "linux_web" {
 resource "aws_instance" "windows_web" {
   ami                    = data.aws_ssm_parameter.windows_ami.value
   instance_type          = "t3.small" # Free Tier-eligible; enough for IIS in a drill
-  subnet_id              = var.subnet_ids[1]
+  subnet_id              = local.subnet_ids[1]
   vpc_security_group_ids = [aws_security_group.drill.id]
   iam_instance_profile   = aws_iam_instance_profile.instance.name
   root_block_device {
@@ -105,7 +132,7 @@ resource "aws_instance" "windows_web" {
 
 resource "aws_db_subnet_group" "drill" {
   name       = "cloudops-drill"
-  subnet_ids = var.subnet_ids
+  subnet_ids = local.subnet_ids
 }
 
 resource "aws_db_instance" "drill" {
@@ -159,7 +186,7 @@ resource "aws_ecs_service" "web" {
   desired_count   = 1
   propagate_tags  = "SERVICE"
   network_configuration {
-    subnets          = var.subnet_ids
+    subnets          = local.subnet_ids
     security_groups  = [aws_security_group.drill.id]
     assign_public_ip = true # default-VPC subnets have no NAT; needed to pull the public image
   }

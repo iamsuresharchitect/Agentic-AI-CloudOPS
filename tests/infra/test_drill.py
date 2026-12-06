@@ -32,3 +32,18 @@ def test_drill_ecs_can_pull_public_image_without_nat_and_no_password_prompt():
 def test_drill_resources_opt_in_to_agent_changes():
     text = (TF / "drill" / "main.tf").read_text(encoding="utf-8")
     assert '"cloudops:managed" = "true"' in text
+
+
+def test_drill_uses_default_vpc_when_no_network_given():
+    text = (TF / "drill" / "main.tf").read_text(encoding="utf-8")
+    assert re.search(r'variable "vpc_id" \{[^}]*default\s*=\s*""', text, re.S)
+    assert re.search(r'variable "subnet_ids" \{[^}]*default\s*=\s*\[\]', text, re.S)
+    assert 'data "aws_vpc" "default"' in text and "default = true" in text
+    assert "default-for-az" in text
+    # every resource uses the resolved network, never the raw variables
+    body = text.split('variable "subnet_ids"')[1]
+    assert "var.vpc_id" not in body.split("locals {", 1)[1].split("}", 1)[1]
+    for ref in ("local.vpc_id", "local.subnet_ids[0]", "local.subnet_ids[1]"):
+        assert ref in text
+    example = (TF / "drill" / "terraform.tfvars.example").read_text(encoding="utf-8")
+    assert re.search(r'^#\s*vpc_id', example, re.M) and re.search(r'^#\s*subnet_ids', example, re.M)

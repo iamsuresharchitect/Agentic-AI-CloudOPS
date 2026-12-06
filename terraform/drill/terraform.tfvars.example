@@ -1,4 +1,6 @@
 # Copy to terraform.tfvars (git-ignored) and edit. Sandbox/Build account only.
-region     = "ap-south-1"
-vpc_id     = "vpc-0123456789abcdef0"                                  # e.g. the default VPC
-subnet_ids = ["subnet-0123456789abcdef0", "subnet-0fedcba9876543210"] # two subnets with internet or SSM endpoints
+region = "ap-south-1"
+# Network: leave both commented out to use the account's default VPC and two of its default subnets.
+# Set them only to use another VPC: two subnets with outbound internet (or NAT / SSM VPC endpoints).
+# vpc_id     = "vpc-0123456789abcdef0"
+# subnet_ids = ["subnet-0123456789abcdef0", "subnet-0fedcba9876543210"]
