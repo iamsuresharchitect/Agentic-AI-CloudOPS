@@ -71,19 +71,24 @@ In step 2, use `~/.local/bin/uv venv --python 3.12 .venv` instead of `python3.12
 
 ## 2. Get the code (once)
 
+Everything goes in **`~/cloudops-agentic-ai-poc`** (in your CloudShell home folder). The distinct folder name keeps this solution separate from any other CloudOps deployment you already have in the same CloudShell, such as a `cloudops-poc` folder. Never unpack it into another solution's folder.
+
 From GitHub:
 
 ```bash
-git clone https://github.com/iamsuresharchitect/Agentic-AI-CloudOPS.git ~/cloudops
-cd ~/cloudops
+git clone https://github.com/iamsuresharchitect/Agentic-AI-CloudOPS.git ~/cloudops-agentic-ai-poc
+cd ~/cloudops-agentic-ai-poc
 git checkout feat/poc-phase1
 ```
 
 Or from the release zip: in CloudShell choose **Actions → Upload file**, pick the zip, then:
 
 ```bash
-mkdir -p ~/cloudops && cd ~/cloudops && unzip -q ~/cloudops-agent-*.zip && rm ~/cloudops-agent-*.zip
+cd ~ && unzip -q ~/cloudops-agent-*.zip && rm ~/cloudops-agent-*.zip
+cd ~/cloudops-agentic-ai-poc
 ```
+
+The zip holds a single top-level folder, `cloudops-agentic-ai-poc`, so it unpacks there and nowhere else.
 
 The zip already contains `build/lambda`, so you can skip step 7 if `pip` cannot reach the internet.
 
@@ -101,7 +106,7 @@ Optional: install `pip install -e ".[dev]"` and run `python -m pytest -q` (about
 **Every new CloudShell session** starts with:
 
 ```bash
-cd ~/cloudops && source scripts/cloudshell_env.sh
+cd ~/cloudops-agentic-ai-poc && source scripts/cloudshell_env.sh
 ```
 
 ## 3. Region for commands
@@ -176,6 +181,14 @@ Expected: `built build/lambda (about 14M)`.
 
 Deploy the agent stack **first**. The target roles trust the agent's roles, so those roles must already exist. Always use `tf` (from the session script) rather than plain `terraform`.
 
+**Before the first deploy, check for name clashes** with any other deployment in the account (read-only, about 30 seconds). Pass the home region first, then the other regions in `<REGIONS>`:
+
+```bash
+bash scripts/preflight_names.sh ap-south-1 ap-southeast-1 us-east-1 eu-central-1
+```
+
+Every line must say `CLEAR`. It checks the exact names this solution creates (IAM roles `CloudOps*`, Lambda functions `cloudops-intake` and so on, the `cloudops-incident` state machine, `cloudops/*` secrets, the `cloudops-tfstate-…` bucket, SSM documents `CloudOps-*`), so another solution's resources such as `cloudops-poc-*` do not match. If any line says `CLASH`, stop: those names already belong to another deployment in this account. Terraform would refuse to create them, and you should find out who owns them before going further.
+
 ### 8.0 State bucket (once per account)
 
 Terraform state for all stacks is kept in one S3 bucket. It is versioned, encrypted, private and TLS-only, and uses S3's built-in locking.
@@ -186,7 +199,7 @@ echo 'region = "<REGION>"' > terraform.tfvars
 tfinit
 tf apply                       # 5 to add
 B=$(tf output -raw state_bucket); echo $B
-cd ~/cloudops
+cd ~/cloudops-agentic-ai-poc
 for s in agent target drill; do
   sed -e "s/cloudops-tfstate-111111111111-ap-south-1/$B/" -e "s/\"ap-south-1\"/\"<REGION>\"/" terraform/$s/backend.hcl.example > terraform/$s/backend.hcl
 done
@@ -204,7 +217,7 @@ tfinit
 tf plan -out tfplan            # expect about 62 to add (63 with alert_email), 0 to change, 0 to destroy
 tf apply tfplan
 tf output
-cd ~/cloudops
+cd ~/cloudops-agentic-ai-poc
 ```
 
 Keep the outputs: `intake_url`, `approval_url`, `hmac_secret_name`, `servicenow_secret_name`, `dashboard_url`.
@@ -221,7 +234,7 @@ tfinit
 tf workspace select -or-create <REGION>
 tf plan -out tfplan            # expect 13 to add
 tf apply tfplan
-cd ~/cloudops
+cd ~/cloudops-agentic-ai-poc
 ```
 
 The selected workspace is forgotten when CloudShell restarts. Run `tf workspace select <REGION>` again before any later `tf` command in `terraform/target`.
@@ -235,7 +248,7 @@ for r in ap-southeast-1 us-east-1 eu-central-1; do     # <REGIONS> without <REGI
   tf apply -var region=$r -var create_roles=false
 done
 tf workspace select <REGION>
-cd ~/cloudops
+cd ~/cloudops-agentic-ai-poc
 ```
 
 Check that every region has the documents:
@@ -429,7 +442,7 @@ nano terraform.tfvars          # region, vpc_id, two subnet_ids from the command
 tfinit
 tf apply                       # 18 resources; about 10 minutes (the database is slowest)
 L=$(tf output -raw linux_instance_id); W=$(tf output -raw windows_instance_id); echo "$L $W"
-cd ~/cloudops
+cd ~/cloudops-agentic-ai-poc
 ```
 
 Wait about 5 minutes for Windows to finish installing IIS. Then confirm both servers are `Online`:
@@ -446,7 +459,7 @@ aws ssm put-parameter --name /cloudops/execution_enabled --value true --overwrit
 
 ### 12.3 Run the drills
 
-For each drill: run the "Inject" command, raise an incident with **Category** `Infrastructure`, **Application** `cloudops-drill`, **Environment** `Build` and the description shown, then click **Approve fix** when it appears. `$L` and `$W` are the instance ids from step 12.1; in a new session, set them again with `cd terraform/drill && L=$(tf output -raw linux_instance_id); W=$(tf output -raw windows_instance_id); cd ~/cloudops`.
+For each drill: run the "Inject" command, raise an incident with **Category** `Infrastructure`, **Application** `cloudops-drill`, **Environment** `Build` and the description shown, then click **Approve fix** when it appears. `$L` and `$W` are the instance ids from step 12.1; in a new session, set them again with `cd terraform/drill && L=$(tf output -raw linux_instance_id); W=$(tf output -raw windows_instance_id); cd ~/cloudops-agentic-ai-poc`.
 
 | # | Inject | Description | Expected |
 |---|---|---|---|
@@ -509,14 +522,14 @@ aws ec2 revoke-security-group-ingress --group-id $SG --protocol tcp --port 80 --
 Remove the drill resources first, then the target roles, then the agent.
 
 ```bash
-cd ~/cloudops/terraform/drill  && tfinit && tf destroy
-cd ~/cloudops/terraform/target && tfinit && tf workspace select <REGION> && tf destroy
+cd ~/cloudops-agentic-ai-poc/terraform/drill  && tfinit && tf destroy
+cd ~/cloudops-agentic-ai-poc/terraform/target && tfinit && tf workspace select <REGION> && tf destroy
 ```
 
 The agent stack protects its state table and transcript bucket from accidental deletion. To remove everything:
 
 ```bash
-cd ~/cloudops/terraform/agent && tfinit
+cd ~/cloudops-agentic-ai-poc/terraform/agent && tfinit
 tf state rm aws_dynamodb_table.state aws_s3_bucket.transcripts
 tf destroy
 aws dynamodb delete-table --table-name cloudops-incidents

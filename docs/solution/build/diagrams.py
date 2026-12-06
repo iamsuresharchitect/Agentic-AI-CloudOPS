@@ -62,8 +62,8 @@ BOXES = {  # key: (x, y, w, h, title, subtitle, kind)
 }
 ZONES = [  # (x, y, w, h, label)
     (16, 24, 232, 470, "SERVICENOW"),
-    (268, 24, 604, 576, "AWS AGENT ACCOUNT"),
-    (892, 24, 292, 470, "AWS TARGET ACCOUNT(S)"),
+    (268, 24, 604, 576, "AWS AGENT ACCOUNT · MUMBAI (ap-south-1)"),
+    (892, 24, 292, 470, "TARGET ACCOUNT(S), 4 REGIONS"),
 ]
 INTERNAL = [  # (points, label, label_pos)
     ([(132, 188), (132, 218)], "", None),
@@ -94,7 +94,7 @@ CAPTIONS = {
     2: "The Business Rule signs the event (HMAC) and posts it to /intake over HTTPS",
     3: "WAF admits only ServiceNow's IP; intake verifies the signature and re-reads the ticket",
     4: "Intake starts one Step Functions run per incident and assigns the ticket to the agent",
-    5: "Investigate assumes the read-only role and runs the deterministic health sweep",
+    5: "Investigate assumes the read-only role, searches all 4 regions, runs the health sweep",
     6: "Amazon Nova reasons over the evidence, reads a playbook and submits structured findings",
     7: "Findings and a proposed fix are written to ServiceNow; the workflow waits for approval",
     8: "A TechOPS engineer reviews the proposal and clicks Approve fix",
@@ -266,8 +266,8 @@ def architecture() -> Image.Image:
     d.text((60, 64), "One governed agent: ServiceNow intake, Amazon Nova on Bedrock, TechOPS approval, "
                      "deterministic execution", font=font(18), fill=C["muted"])
     # zones
-    zones = [(40, 110, 470, 1010, "SERVICENOW"), (510, 110, 1400, 1010, "AWS AGENT ACCOUNT (ap-south-1)"),
-             (1440, 110, 1880, 1010, "AWS TARGET ACCOUNT(S)")]
+    zones = [(40, 110, 470, 1010, "SERVICENOW"), (510, 110, 1400, 1010, "AWS AGENT ACCOUNT (home region ap-south-1, Mumbai)"),
+             (1440, 110, 1880, 1010, "TARGET ACCOUNT(S) · 4 REGIONS")]
     for x0, y0, x1, y1, label in zones:
         d.rounded_rectangle([x0, y0, x1, y1], radius=16, fill=C["zone"], outline=C["line"], width=2)
         d.text((x0 + 22, y0 + 14), label, font=font(16, True), fill=C["muted"])
@@ -315,14 +315,22 @@ def architecture() -> Image.Image:
     d.text((720, 946), "kill switch \u00b7 rate limit 3/resource/day \u00b7 live precheck \u00b7 verify after every fix",
            font=font(16), fill=C["fg"])
     # Target account
-    _panel(d, 1464, 150, 1856, 360, "IAM roles", ["CloudOpsAgentReadOnly (agent, executor)",
-                                                  "CloudOpsAgentFix (executor only)",
-                                                  "Fix writes need tag", "cloudops:managed=true"])
-    _panel(d, 1464, 380, 1856, 560, "SSM documents", ["CloudOps-Diag-* (read-only)", "CloudOps-Fix-* (restart, cleanup,",
-                                                      "grow filesystem)"])
-    _panel(d, 1464, 580, 1856, 840, "Resources", ["EC2 Linux / Windows (SSM)", "ECS services", "RDS databases",
-                                                  "Lambda functions", "Tags: Application, Environment, Services"])
-    _panel(d, 1464, 860, 1856, 990, "Evidence", ["CloudWatch metrics + logs", "CloudTrail recent changes"])
+    _panel(d, 1464, 150, 1856, 325, "IAM roles (global)", ["CloudOpsAgentReadOnly (agent, executor)",
+                                                           "CloudOpsAgentFix (executor only)",
+                                                           "Fix writes need tag", "cloudops:managed=true"])
+    _panel(d, 1464, 340, 1856, 475, "SSM documents (per region)", ["CloudOps-Diag-* (read-only)",
+                                                                   "CloudOps-Fix-* (restart, cleanup, grow)",
+                                                                   "Deployed in every managed region"])
+    _panel(d, 1464, 490, 1856, 665, "Resources", ["EC2 Linux / Windows (SSM)", "ECS services, RDS, Lambda",
+                                                  "Tags: Application, Environment",
+                                                  "Evidence: CloudWatch, CloudTrail"])
+    _panel(d, 1464, 680, 1856, 990, "Managed regions", ["ap-south-1  Mumbai (home region)",
+                                                        "ap-southeast-1  Singapore",
+                                                        "us-east-1  N. Virginia",
+                                                        "eu-central-1  Frankfurt",
+                                                        "Listed in settings.json \"regions\"",
+                                                        "Each incident searches all four",
+                                                        "Nova stays in Asia-Pacific (APAC)"], edge=C["accent"])
     # connectors
     _arrow(d, (446, 440), (534, 240), C["accent"], "signed HTTPS", (360, 300))
     _arrow(d, (534, 520), (446, 640), C["gate"], "OAuth Table API", (380, 735 - 160))

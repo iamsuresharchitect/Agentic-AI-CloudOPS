@@ -1,8 +1,8 @@
 ---
 title: CloudOps Agent
 subtitle: Solution document: governed agentic AI for AWS infrastructure operations
-version: 1.0 (release d5ed257)
-date: 4 December 2026
+version: 1.1 (four managed regions)
+date: 6 December 2026
 owner: Suresh Ramalingam
 audience: TechOPS Server Engineer Team, cloud architecture, security review
 status: Proof of concept complete in sandbox; not yet approved for production
@@ -14,7 +14,7 @@ The CloudOps Agent is one governed AI engineer for AWS business-as-usual operati
 
 It was built to remove the single-person dependency in infrastructure triage, to make first-line investigation faster, and to deal with common infrastructure faults without building a separate bot for every problem.
 
-**Where it stands.** The complete loop runs in an AWS sandbox (ap-south-1) against a ServiceNow developer instance. Six live drills passed: a stopped Linux server, a stopped nginx service, a stopped IIS service on Windows, a Lambda code bug (correctly handed over, not "fixed"), Lambda throttling, and a negative safety test in which an approved fix was refused because the resource was not opted in. 298 automated tests pass. Monitoring, alerting and remote Terraform state are in place.
+**Where it stands.** The complete loop runs in an AWS sandbox (ap-south-1) against a ServiceNow developer instance. Six live drills passed: a stopped Linux server, a stopped nginx service, a stopped IIS service on Windows, a Lambda code bug (correctly handed over, not "fixed"), Lambda throttling, and a negative safety test in which an approved fix was refused because the resource was not opted in. 298 automated tests pass. Monitoring, alerting and remote Terraform state are in place. Release 1.1 configures the agent, deployed in Mumbai (ap-south-1), to manage resources in four regions: Mumbai, Singapore (ap-southeast-1), N. Virginia (us-east-1) and Frankfurt (eu-central-1).
 
 **What is still needed before production** is listed in section 13: an evaluation set, connection of the Dev/QA and Prod accounts, live tests of the remaining fix types, and security sign-off.
 
@@ -92,7 +92,26 @@ The solution separates **thinking** from **doing**:
 
 In the proof of concept the agent account and the target account are the same sandbox account. In production the agent runs in Dev/QA and assumes roles in each target account.
 
-## 4.2 Components
+## 4.2 Regions
+
+The agent stack is deployed once, in its **home region**, Mumbai (ap-south-1). From there it manages resources in every region listed in `regions` in `config/settings.json`.
+
+| Region | Code | Role | What is deployed there |
+|---|---|---|---|
+| Mumbai | ap-south-1 | Home region and managed region | Agent stack (API, WAF, Step Functions, Lambda, DynamoDB, S3, secrets, monitoring), Terraform state bucket, IAM roles (global), CloudOps SSM documents |
+| Singapore | ap-southeast-1 | Managed region | CloudOps SSM documents only |
+| N. Virginia | us-east-1 | Managed region | CloudOps SSM documents only |
+| Frankfurt | eu-central-1 | Managed region | CloudOps SSM documents only |
+
+- **Discovery:** for every incident the agent searches each listed region for resources tagged with the incident's Application and Environment, so one ticket can cover resources in several regions.
+- **Action:** each resource keeps its region. Investigation and the approved fix call the AWS APIs of that region.
+- **IAM:** the read-only and fix roles are global, and their policies allow any region (`arn:aws:ec2:*:...`), so no per-region IAM is needed.
+- **SSM documents** are regional, so the target stack runs once per region (one Terraform workspace each, `create_roles=false` outside Mumbai).
+- **AI data path:** Amazon Nova is always called in Mumbai through the APAC inference profile. Evidence about resources in N. Virginia or Frankfurt is therefore processed in Asia-Pacific; include this in the security and data-residency sign-off.
+- **Cost and speed:** each extra region adds a few API calls per incident (seconds, fractions of a cent). List only regions that run workloads.
+- **Adding or removing a region:** edit `regions`, redeploy the agent stack, and run the target stack for that region.
+
+## 4.3 Components
 
 | Component | Technology | Purpose |
 |---|---|---|
@@ -165,7 +184,7 @@ A narrated video (packet-flow-narrated.mp4, about 3.5 minutes) and an animated G
 
 ## 7.1 Resource discovery
 
-The agent reads Application and Environment from the incident and uses the Resource Groups Tagging API to find matching resources in each configured account and region. Terminated or deleted resources still listed by the tag index are dropped by a live check. ARNs are parsed for EC2, RDS, ECS, Lambda and load balancers.
+The agent reads Application and Environment from the incident and uses the Resource Groups Tagging API to find matching resources in each configured account and region (four regions in release 1.1: ap-south-1, ap-southeast-1, us-east-1, eu-central-1). Terminated or deleted resources still listed by the tag index are dropped by a live check. ARNs are parsed for EC2, RDS, ECS, Lambda and load balancers.
 
 ## 7.2 Deterministic health sweep
 
@@ -240,7 +259,7 @@ Each action defines its parameters, precheck, execution, verification, impact te
 
 ## 8.3 Data handling
 
-Incident text, resource metadata, metrics and log excerpts are sent to Amazon Bedrock in the configured region (APAC inference profile). Bedrock does not use the data to train models. Secrets are never sent to the model. Security sign-off on this data flow is still required (section 13).
+Incident text, resource metadata, metrics and log excerpts are sent to Amazon Bedrock in the configured region (APAC inference profile), including evidence about resources in the US and EU regions. Bedrock does not use the data to train models. Secrets are never sent to the model. Security sign-off on this data flow is still required (section 13).
 
 # 9. ServiceNow integration
 
@@ -368,6 +387,7 @@ python scripts/snow_check_agent.py https://<instance>.service-now.com <REGION>
 |---|---|---|
 | Accuracy measurement | Each drill ran once | Evaluation set: repeated scenarios with a scorecard |
 | Accounts | Single sandbox account | Connect Dev/QA (hosting) and Prod target roles |
+| Regions | Four regions configured; live drills ran in Mumbai only | Run at least one drill in Singapore, N. Virginia and Frankfurt; confirm SCPs allow all four |
 | Fix coverage | 5 actions proven live | Live tests of cleanup_disk, resize, extend_volume, RDS and ECS actions |
 | Services | No EKS, no CI/CD rollback | Add tools, playbooks and actions |
 | IAM | Opt-in tag on all writes | Narrow ModifyInstanceAttribute and UpdateFunctionConfiguration further |
@@ -390,7 +410,9 @@ python scripts/snow_check_agent.py https://<instance>.service-now.com <REGION>
 | Model | Amazon Nova Pro | Claude on Bedrock, Nova Lite | Requested for the PoC; Pro needed for investigation quality |
 | Execution | Native inline (Lambda + SSM) | Separate automation service | Lower cost and fewer moving parts |
 | IaC | Terraform | CloudFormation, CDK | Team preference; avoided CDK cycles |
-| Region | ap-south-1 | | Team location |
+| Home region | ap-south-1 (Mumbai) | ap-southeast-1 | Team location |
+| Managed regions | ap-south-1, ap-southeast-1, us-east-1, eu-central-1 | One agent per region | One agent manages all regions; IAM is global and SSM documents are deployed per region |
+| Install folder | ~/cloudops-agentic-ai-poc | ~/cloudops | Keeps this solution separate from the existing cloudops-poc deployment in the same CloudShell |
 | Approval | ServiceNow UI Actions + task token | Slack, email | ServiceNow is the only interface |
 | Safety | Opt-in tag per resource | Account-wide permissions | Limits blast radius during rollout |
 
@@ -429,9 +451,14 @@ aws bedrock list-inference-profiles --region ap-south-1 --query "inferenceProfil
 
 ```bash
 bash scripts/build_lambda.sh                             # or: powershell -File scripts/build_lambda.ps1
+bash scripts/preflight_names.sh ap-south-1 ap-southeast-1 us-east-1 eu-central-1   # before a first deploy: no name clashes
 cd terraform/bootstrap && terraform init && terraform apply
 cd ../agent    && terraform init -backend-config=backend.hcl && terraform plan -out tfplan && terraform apply tfplan
 cd ../target   && terraform init -backend-config=backend.hcl && terraform workspace select -or-create ap-south-1 && terraform apply
+for r in ap-southeast-1 us-east-1 eu-central-1; do    # SSM documents in the other managed regions
+  terraform workspace select -or-create $r && terraform apply -var region=$r -var create_roles=false
+done
+terraform workspace select ap-south-1
 cd ../drill    && terraform init -backend-config=backend.hcl && terraform apply
 terraform fmt -check -recursive terraform && terraform validate
 ```
@@ -477,8 +504,9 @@ aws logs describe-log-groups --log-group-name-prefix /cloudops/lambda/
 
 ```bash
 bash scripts/build_lambda.sh
-git archive --format=zip -o dist/repo.zip HEAD            # code only, no local state or secrets
-# then add build/lambda/ to the zip -> dist/cloudops-agent-<commit>.zip
+git archive --format=zip --prefix=cloudops-agentic-ai-poc/ -o dist/cloudops-agent-<commit>.zip HEAD   # code only, no state or secrets
+# then add build/lambda/ under cloudops-agentic-ai-poc/ in the same zip
+# the single top-level folder means it always unpacks to ~/cloudops-agentic-ai-poc
 ```
 
 ## B.9 Producing this document and its media

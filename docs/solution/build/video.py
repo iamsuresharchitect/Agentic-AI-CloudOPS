@@ -21,8 +21,8 @@ VOICE = "Microsoft Zira Desktop"
 
 NARRATION: list[tuple[str, str]] = [
     ("00-overview.png",
-     "This is the CloudOps agent: one governed AI engineer for AWS. It reads an incident from ServiceNow, "
-     "investigates the AWS resources behind it, proposes a fix, waits for the TechOPS team to approve, "
+     "This is the CloudOps agent: one governed AI engineer for AWS. It runs in the Mumbai region, reads an incident from ServiceNow, "
+     "investigates the AWS resources behind it in Mumbai, Singapore, North Virginia and Frankfurt, proposes a fix, waits for the TechOPS team to approve, "
      "then applies and verifies that fix. Let's follow one incident, step by step."),
     ("01.png",
      "Step one. A caller reports that the billing website is down. The incident is raised with category "
@@ -38,8 +38,8 @@ NARRATION: list[tuple[str, str]] = [
      "Step four. Intake starts one Step Functions run for this incident, and assigns the ticket to the "
      "agent, so everyone can see that work has started."),
     ("05.png",
-     "Step five. The investigate function assumes a read-only role in the target account. It finds the "
-     "resources by their Application and Environment tags, and runs a deterministic health sweep: "
+     "Step five. The investigate function assumes a read-only role in the target account. It searches all four "
+     "managed regions for resources with the incident's Application and Environment tags, and runs a deterministic health sweep: "
      "server state, services, containers, databases, and Lambda errors and throttles."),
     ("06.png",
      "Step six. Amazon Nova, on Bedrock, reasons over that evidence. It can call read-only tools and "
@@ -60,7 +60,7 @@ NARRATION: list[tuple[str, str]] = [
     ("11.png",
      "Step eleven. The execute function checks the kill switch, and that the resource is opted in with "
      "the tag cloudops managed equals true. It checks the live state again, assumes the fix role, runs "
-     "the action once, and then verifies that the problem is really gone."),
+     "the action once in the region where the resource lives, and then verifies that the problem is really gone."),
     ("12.png",
      "Step twelve. Close out writes what was done, in plain English, and resolves the ticket. If anything "
      "failed, was rejected, or was blocked, the ticket is handed to TechOPS with the reason instead."),

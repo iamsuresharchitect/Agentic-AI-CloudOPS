@@ -14,9 +14,9 @@ mkdir -p "$TF_PLUGIN_CACHE_DIR"
 _repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [ -f "$_repo/.venv/bin/activate" ] && . "$_repo/.venv/bin/activate"
 export CLOUDOPS_CONFIG="$_repo/config/settings.json"
-tf() { TF_DATA_DIR="/tmp/tfdata/$(basename "$PWD")" terraform "$@"; }
+tf() { TF_DATA_DIR="/tmp/tfdata/cloudops-agentic-ai-poc/$(basename "$PWD")" terraform "$@"; }   # own folder: never shares data with another solution
 tfinit() {
   if [ -f backend.hcl ]; then tf init -input=false -no-color -backend-config=backend.hcl | tail -1
   else tf init -input=false -no-color | tail -1; fi
 }
-echo "CloudOps env ready | terraform: $(command -v terraform || echo MISSING) | python: $(command -v python || echo MISSING) | region: ${AWS_REGION:-unset}"
+echo "CloudOps agentic AI PoC env ready ($_repo) | terraform: $(command -v terraform || echo MISSING) | python: $(command -v python || echo MISSING) | region: ${AWS_REGION:-unset}"
