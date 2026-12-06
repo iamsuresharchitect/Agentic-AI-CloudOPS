@@ -23,9 +23,9 @@ You will reuse these values throughout. Write them down before you start.
 
 | Placeholder | Meaning | Example |
 |---|---|---|
-| `<ACCOUNT_ID>` | AWS sandbox account id (hosts the agent and is also the target) | `123456789012` |
-| `<REGION>` | AWS region for the agent, the drills and Bedrock | `ap-south-1` |
-| `<REGIONS>` | Every region the agent manages (searches and fixes). `<REGION>` plus the others | `ap-south-1`, `ap-southeast-1`, `us-east-1`, `eu-central-1` |
+| `<ACCOUNT_ID>` | AWS sandbox account id (hosts the agent and is also the target). Commands use `$ACCOUNT_ID`, set automatically | `123456789012` |
+| `<REGION>` | Home region: the agent, the drills and Bedrock. Commands use `$REGION`, set once in step 2 | `ap-south-1` |
+| `<REGIONS>` | Every region the agent manages (searches and fixes): `<REGION>` plus `$OTHER_REGIONS` (step 2). Commands use `$REGIONS` | `ap-south-1`, `ap-southeast-1`, `us-east-1`, `eu-central-1` |
 | `<SNOW>` | ServiceNow instance URL, no trailing slash | `https://dev12345.service-now.com` |
 | `<SNOW_IP>` | ServiceNow outbound IP, found in step 6 | `148.139.124.20` |
 | `<MODEL_ID>` | Bedrock model / inference profile, chosen in step 4 | `apac.amazon.nova-pro-v1:0` |
@@ -45,7 +45,7 @@ It must show `<ACCOUNT_ID>`.
 Install **Terraform** into your home folder, so it survives restarts:
 
 ```bash
-TFV=1.17.2
+TFV=1.17.3
 ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 mkdir -p ~/bin
 curl -sSLo /tmp/tf.zip "https://releases.hashicorp.com/terraform/${TFV}/terraform_${TFV}_linux_${ARCH}.zip"
@@ -103,18 +103,29 @@ pip install -q -e .
 
 Optional: install `pip install -e ".[dev]"` and run `python -m pytest -q` (about 5 minutes; all tests should pass). It needs about 400 MB of the 1 GB home folder.
 
+**Write your values once.** Commands in the rest of this guide use `$REGION`, `$OTHER_REGIONS`, `$REGIONS` and `$ACCOUNT_ID`, so you never replace `<REGION>` by hand. Change the two lines below if you deploy elsewhere (`REGION` is the home region, where the agent runs; `OTHER_REGIONS` are the extra regions it manages):
+
+```bash
+cat > ~/.cloudops-agentic-ai-poc.env <<'EOF'
+REGION=ap-south-1
+OTHER_REGIONS="ap-southeast-1 us-east-1 eu-central-1"
+EOF
+```
+
 **Every new CloudShell session** starts with:
 
 ```bash
 cd ~/cloudops-agentic-ai-poc && source scripts/cloudshell_env.sh
 ```
 
+It prints `REGION`, `OTHER_REGIONS` and `ACCOUNT_ID`: check them. After a CloudShell restart this one line is all you need: `tf` (and plain `terraform`) re-initialise each Terraform folder by themselves, and select the `$REGION` workspace in `terraform/target`.
+
 ## 3. Region for commands
 
 CloudShell sets `AWS_REGION` to the console's region. Check it matches:
 
 ```bash
-echo $AWS_REGION        # must print <REGION>
+[ "$AWS_REGION" = "$REGION" ] && echo "OK: $REGION" || echo "Switch the console region to $REGION"
 ```
 
 ## 4. Choose the Bedrock model
@@ -141,12 +152,18 @@ Edit these fields. The four fields that say `set-by-deploy` stay as they are; Te
 
 | Field | Set to |
 |---|---|
-| `accounts` | `{"Build": "<ACCOUNT_ID>"}` |
+| `accounts` | `{"Build": "<ACCOUNT_ID>"}` (run `echo $ACCOUNT_ID` to see it) |
 | `regions` | Every region in `<REGIONS>`. The example file already lists Mumbai, Singapore, N. Virginia and Frankfurt: `["ap-south-1", "ap-southeast-1", "us-east-1", "eu-central-1"]`. Remove the ones you do not use: each listed region is searched for every incident, and each needs the extra run in step 8b |
 | `bedrock_region` | `<REGION>` |
 | `model_id` | `<MODEL_ID>` |
 | `snow_instance_url` | `<SNOW>` |
 | `allowed_instance_types` | Sizes your account allows. Free Tier accounts only allow `t3.micro`, `t3.small`, `c7i-flex.large` (check: `aws ec2 describe-instance-types --filters Name=free-tier-eligible,Values=true --query "InstanceTypes[].InstanceType"`) |
+
+Check that no example value is left:
+
+```bash
+grep -nE '<|111111111111|devXXXXX' config/settings.json && echo "STOP: replace these" || echo "settings OK"
+```
 
 Check the model works (one tiny call, a fraction of a cent):
 
@@ -184,7 +201,7 @@ Deploy the agent stack **first**. The target roles trust the agent's roles, so t
 **Before the first deploy, check for name clashes** with any other deployment in the account (read-only, about 30 seconds). Pass the home region first, then the other regions in `<REGIONS>`:
 
 ```bash
-bash scripts/preflight_names.sh ap-south-1 ap-southeast-1 us-east-1 eu-central-1
+bash scripts/preflight_names.sh $REGION $OTHER_REGIONS
 ```
 
 Every line must say `CLEAR`. It checks the exact names this solution creates (IAM roles `CloudOps*`, Lambda functions `cloudops-intake` and so on, the `cloudops-incident` state machine, `cloudops/*` secrets, the `cloudops-tfstate-…` bucket, SSM documents `CloudOps-*`), so another solution's resources such as `cloudops-poc-*` do not match. If any line says `CLASH`, stop: those names already belong to another deployment in this account. Terraform would refuse to create them, and you should find out who owns them before going further.
@@ -194,15 +211,15 @@ Every line must say `CLEAR`. It checks the exact names this solution creates (IA
 Terraform state for all stacks is kept in one S3 bucket. It is versioned, encrypted, private and TLS-only, and uses S3's built-in locking.
 
 ```bash
-cd terraform/bootstrap
-echo 'region = "<REGION>"' > terraform.tfvars
-tfinit
+cd ~/cloudops-agentic-ai-poc/terraform/bootstrap
+echo "region = \"$REGION\"" > terraform.tfvars
 tf apply                       # 5 to add
-B=$(tf output -raw state_bucket); echo $B
 cd ~/cloudops-agentic-ai-poc
+B=cloudops-tfstate-$ACCOUNT_ID-$REGION
 for s in agent target drill; do
-  sed -e "s/cloudops-tfstate-111111111111-ap-south-1/$B/" -e "s/\"ap-south-1\"/\"<REGION>\"/" terraform/$s/backend.hcl.example > terraform/$s/backend.hcl
+  sed -e "s/cloudops-tfstate-111111111111-ap-south-1/$B/" -e "s/\"ap-south-1\"/\"$REGION\"/" terraform/$s/backend.hcl.example > terraform/$s/backend.hcl
 done
+grep -H "bucket\|region" terraform/*/backend.hcl     # your bucket and region, no 111111111111
 ```
 
 The bootstrap stack's own small state stays in `terraform/bootstrap/terraform.tfstate` in your home folder. `tfinit` picks up each stack's `backend.hcl` automatically.
@@ -210,10 +227,10 @@ The bootstrap stack's own small state stays in `terraform/bootstrap/terraform.tf
 ### 8a. Agent stack
 
 ```bash
-cd terraform/agent
-cp terraform.tfvars.example terraform.tfvars
-nano terraform.tfvars          # region = "<REGION>", servicenow_egress_cidrs = ["<SNOW_IP>/32"], alert_email = "<you@company>"
-tfinit
+cd ~/cloudops-agentic-ai-poc/terraform/agent
+sed "s/\"ap-south-1\"/\"$REGION\"/" terraform.tfvars.example > terraform.tfvars
+nano terraform.tfvars          # servicenow_egress_cidrs = ["<SNOW_IP>/32"] from step 6; alert_email = "team@company.com"
+grep -q "203.0.113" terraform.tfvars && echo "STOP: replace the example IP" || echo "tfvars OK"
 tf plan -out tfplan            # expect about 62 to add (63 with alert_email), 0 to change, 0 to destroy
 tf apply tfplan
 tf output
@@ -227,34 +244,33 @@ Keep the outputs: `intake_url`, `approval_url`, `hmac_secret_name`, `servicenow_
 ### 8b. Target roles and SSM documents
 
 ```bash
-cd terraform/target
-cp terraform.tfvars.example terraform.tfvars
-nano terraform.tfvars          # region = "<REGION>", agent_account_id = "<ACCOUNT_ID>", create_roles = true
-tfinit
-tf workspace select -or-create <REGION>
+cd ~/cloudops-agentic-ai-poc/terraform/target
+sed -e "s/\"ap-south-1\"/\"$REGION\"/" -e "s/111111111111/$ACCOUNT_ID/" terraform.tfvars.example > terraform.tfvars
+cat terraform.tfvars           # region = your REGION, agent_account_id = your ACCOUNT_ID, create_roles = true
+tf workspace select -or-create $REGION
 tf plan -out tfplan            # expect 13 to add
 tf apply tfplan
 cd ~/cloudops-agentic-ai-poc
 ```
 
-The selected workspace is forgotten when CloudShell restarts. Run `tf workspace select <REGION>` again before any later `tf` command in `terraform/target`.
+Each region has its own workspace. After a CloudShell restart, `tf` selects `$REGION` again by itself.
 
-For **each other region in `<REGIONS>`**, add an SSM-documents-only run. The IAM roles are global and already exist, so `create_roles=false`. Each run asks for `yes` and expects 8 to add (the CloudOps SSM documents):
+For **each region in `$OTHER_REGIONS`**, add an SSM-documents-only run. The IAM roles are global and already exist, so `create_roles=false`. Each run asks for `yes` and expects 8 to add (the CloudOps SSM documents):
 
 ```bash
-cd terraform/target
-for r in ap-southeast-1 us-east-1 eu-central-1; do     # <REGIONS> without <REGION>
+cd ~/cloudops-agentic-ai-poc/terraform/target
+for r in $OTHER_REGIONS; do
   tf workspace select -or-create $r
-  tf apply -var region=$r -var create_roles=false
+  tf apply -var region=$r -var create_roles=false     # check: 8 to add, then type yes
 done
-tf workspace select <REGION>
+tf workspace select $REGION
 cd ~/cloudops-agentic-ai-poc
 ```
 
 Check that every region has the documents:
 
 ```bash
-for r in ap-south-1 ap-southeast-1 us-east-1 eu-central-1; do
+for r in $REGIONS; do
   echo "$r: $(aws ssm list-documents --region $r --filters Key=Owner,Values=Self --query "length(DocumentIdentifiers[?starts_with(Name,'CloudOps-')])")"
 done
 ```
@@ -265,7 +281,7 @@ To add a region later: add it to `regions` in `config/settings.json`, redeploy t
 
 ```bash
 # The firewall blocks everyone except ServiceNow: expect 403
-curl -s -o /dev/null -w "%{http_code}\n" -X POST "$(cd terraform/agent && tf output -raw intake_url)"
+curl -s -o /dev/null -w "%{http_code}\n" -X POST "$(cd ~/cloudops-agentic-ai-poc/terraform/agent && tf output -raw intake_url)"
 # Kill switch exists and is off
 aws ssm get-parameter --name /cloudops/execution_enabled --query Parameter.Value --output text
 ```
@@ -318,7 +334,7 @@ Keep the page with the **Client ID** and **Client secret** open for the next ste
 In CloudShell (paste each value when asked; the secret is hidden):
 
 ```bash
-bash scripts/store_snow_secret.sh <REGION>
+bash scripts/store_snow_secret.sh $REGION
 ```
 
 Expected: a table with `cloudops/servicenow` and **Stored.**
@@ -326,7 +342,7 @@ Expected: a table with `cloudops/servicenow` and **Stored.**
 Check that the agent can log in to ServiceNow and read what it needs:
 
 ```bash
-python scripts/snow_check_agent.py <SNOW> <REGION>
+python scripts/snow_check_agent.py <SNOW> $REGION
 ```
 
 Expected: `OAuth token: OK`, then four `OK` lines.
@@ -411,7 +427,7 @@ With no tagged resources, the agent asks the caller one question. Assign the tic
 Watch the AWS side:
 
 ```bash
-aws stepfunctions list-executions --state-machine-arn arn:aws:states:<REGION>:<ACCOUNT_ID>:stateMachine:cloudops-incident --max-results 5 --query "executions[].[name,status]" --output table
+aws stepfunctions list-executions --state-machine-arn arn:aws:states:$REGION:$ACCOUNT_ID:stateMachine:cloudops-incident --max-results 5 --query "executions[].[name,status]" --output table
 python scripts/show_incident.py <INCIDENT_NUMBER>
 ```
 
@@ -496,7 +512,7 @@ aws ec2 revoke-security-group-ingress --group-id $SG --protocol tcp --port 80 --
 | Follow the agent's logs | `aws logs tail /cloudops/lambda/investigate --since 1h --follow` (also `intake`, `execute`, `closeout`, `approval-callback`; kept 30 days) |
 | See the agent's health | `cd terraform/agent && tf output -raw dashboard_url` (CloudWatch dashboard `cloudops-agent`) |
 | Which alarms are firing | `aws cloudwatch describe-alarms --alarm-name-prefix cloudops- --state-value ALARM --query "MetricAlarms[].AlarmName"` |
-| Full investigation transcripts | `aws s3 ls s3://cloudops-transcripts-<ACCOUNT_ID>-<REGION>/transcripts/ --recursive` |
+| Full investigation transcripts | `aws s3 ls s3://cloudops-transcripts-$ACCOUNT_ID-$REGION/transcripts/ --recursive` |
 | Change the model | Edit `model_id` in `config/settings.json`, then `cd terraform/agent && tfinit && tf apply` |
 | Deploy a code change | `git pull`, `bash scripts/build_lambda.sh`, then `cd terraform/agent && tfinit && tf apply` |
 | Pause the drill resources overnight | `aws ec2 stop-instances --instance-ids $L $W`; `aws rds stop-db-instance --db-instance-identifier cloudops-drill-db` (AWS restarts a stopped database after 7 days) |
@@ -507,7 +523,7 @@ aws ec2 revoke-security-group-ingress --group-id $SG --protocol tcp --port 80 --
 |---|---|
 | `terraform: command not found`, or `python` is the old version | You did not start the session with `source scripts/cloudshell_env.sh`. |
 | `No space left on device` | You ran plain `terraform`, which put the provider in your home folder. Remove `terraform/*/.terraform` and use `tf` / `tfinit`. |
-| Terraform says the workspace or providers are missing after a restart | Run `tfinit` (and in `terraform/target` also `tf workspace select <REGION>`). |
+| Terraform says the workspace or providers are missing after a restart | Run `source scripts/cloudshell_env.sh` in the project folder; `tf` then re-initialises by itself. To force it: `tfinit` (in `terraform/target` also `tf workspace select $REGION`). |
 | ServiceNow events never arrive, and the WAF shows blocked requests | The instance's outbound IP is not in `servicenow_egress_cidrs`. Repeat step 6, add the IP(s) to `terraform/agent/terraform.tfvars`, then `tf apply`. |
 | Intake returns **401 invalid signature** | `x_cloudops.hmac_secret` does not match the AWS secret. Copy it again (step 9.9). |
 | `snow_check_agent.py`: token OK but every call **403** | The OAuth client has no auth scope. Assign `useraccount` (step 9.5). |
@@ -523,7 +539,7 @@ Remove the drill resources first, then the target roles, then the agent.
 
 ```bash
 cd ~/cloudops-agentic-ai-poc/terraform/drill  && tfinit && tf destroy
-cd ~/cloudops-agentic-ai-poc/terraform/target && tfinit && tf workspace select <REGION> && tf destroy
+cd ~/cloudops-agentic-ai-poc/terraform/target && for r in $OTHER_REGIONS $REGION; do tf workspace select $r && tf destroy -var region=$r; done
 ```
 
 The agent stack protects its state table and transcript bucket from accidental deletion. To remove everything:
@@ -533,7 +549,7 @@ cd ~/cloudops-agentic-ai-poc/terraform/agent && tfinit
 tf state rm aws_dynamodb_table.state aws_s3_bucket.transcripts
 tf destroy
 aws dynamodb delete-table --table-name cloudops-incidents
-aws s3 rb s3://cloudops-transcripts-<ACCOUNT_ID>-<REGION> --force
+aws s3 rb s3://cloudops-transcripts-$ACCOUNT_ID-$REGION --force
 # Secrets are kept for 30 days after deletion; to redeploy sooner, delete them immediately:
 aws secretsmanager delete-secret --secret-id cloudops/servicenow --force-delete-without-recovery
 aws secretsmanager delete-secret --secret-id cloudops/hmac --force-delete-without-recovery

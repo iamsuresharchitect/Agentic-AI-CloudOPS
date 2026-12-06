@@ -1,8 +1,8 @@
 ---
 title: CloudOps Agent
 subtitle: Solution document: governed agentic AI for AWS infrastructure operations
-version: 1.1 (four managed regions)
-date: 6 December 2026
+version: 1.2 (four managed regions; office deployment)
+date: 7 December 2026
 owner: Suresh Ramalingam
 audience: TechOPS Server Engineer Team, cloud architecture, security review
 status: Proof of concept complete in sandbox; not yet approved for production
@@ -392,7 +392,7 @@ python scripts/snow_check_agent.py https://<instance>.service-now.com <REGION>
 | Services | No EKS, no CI/CD rollback | Add tools, playbooks and actions |
 | IAM | Opt-in tag on all writes | Narrow ModifyInstanceAttribute and UpdateFunctionConfiguration further |
 | Governance | Not reviewed | Security review; sign-off on sending ticket and log text to Bedrock; change-management alignment for Prod |
-| CloudShell guide | Written; partly verified | Verify Python 3.12 install and store_snow_secret.sh in the office account |
+| CloudShell guide | Verified end to end in the office sandbox (7 December 2026, step 10 passed) | Run the fault drills (step 12) in the office account |
 
 # 14. Cost (sandbox, ap-south-1)
 
@@ -413,6 +413,7 @@ python scripts/snow_check_agent.py https://<instance>.service-now.com <REGION>
 | Home region | ap-south-1 (Mumbai) | ap-southeast-1 | Team location |
 | Managed regions | ap-south-1, ap-southeast-1, us-east-1, eu-central-1 | One agent per region | One agent manages all regions; IAM is global and SSM documents are deployed per region |
 | Install folder | ~/cloudops-agentic-ai-poc | ~/cloudops | Keeps this solution separate from the existing cloudops-poc deployment in the same CloudShell |
+| CloudShell values | REGION and OTHER_REGIONS in ~/.cloudops-agentic-ai-poc.env; tf re-initialises after restarts | Placeholders replaced by hand | The first office deployment showed that hand-replaced placeholders and lost Terraform data after CloudShell restarts were the main sources of errors |
 | Approval | ServiceNow UI Actions + task token | Slack, email | ServiceNow is the only interface |
 | Safety | Opt-in tag per resource | Account-wide permissions | Limits blast radius during rollout |
 
