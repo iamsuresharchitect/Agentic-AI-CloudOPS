@@ -111,5 +111,34 @@ CloudOpsAgentApi.prototype = {
         return true;
     },
 
+    /** TechOPS "Re-investigate" button: ask the agent for a fresh read-only investigation. */
+    reinvestigate: function (incident) {
+        if (!this.isTechOps()) {
+            gs.addErrorMessage('Only the TechOPS Server Engineer Team can request a CloudOps re-investigation.');
+            return false;
+        }
+        if (this.hasPendingFix(incident.getUniqueValue())) {
+            gs.addErrorMessage('A CloudOps fix is waiting for a decision. Approve or reject it first.');
+            return false;
+        }
+        var resp = this.postSync(gs.getProperty('x_cloudops.intake_url'), {
+            event: 'incident.reinvestigate',
+            sys_id: incident.getUniqueValue(),
+            requested_by: gs.getUserID()
+        });
+        if (resp.status == 202) {
+            gs.addInfoMessage('The CloudOps agent started a new investigation. Findings will appear in work notes.');
+            return true;
+        }
+        var reason = '';
+        try { reason = JSON.parse(resp.body).error || ''; } catch (e) { reason = ''; }
+        if (resp.status == 409) {
+            gs.addErrorMessage('The CloudOps agent is still working on this incident: ' + reason);
+        } else {
+            gs.addErrorMessage('The CloudOps agent did not start a re-investigation (HTTP ' + resp.status + ') ' + reason);
+        }
+        return false;
+    },
+
     type: 'CloudOpsAgentApi'
 };

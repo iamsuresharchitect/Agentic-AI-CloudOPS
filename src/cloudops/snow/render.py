@@ -61,6 +61,8 @@ def handover(result: AgentResult | None, reason: str) -> str:
         if result.next_steps:
             lines.append("Recommended next steps:")
             lines += [f"  - {s}" for s in result.next_steps]
+    lines.append("If the situation changes, a TechOPS engineer can click Re-investigate on this incident "
+                 "for a fresh investigation (comments do not restart the agent).")
     return "\n".join(lines)
 
 

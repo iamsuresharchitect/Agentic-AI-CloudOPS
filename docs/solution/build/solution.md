@@ -1,7 +1,7 @@
 ---
 title: CloudOps Agent
 subtitle: Solution document: governed agentic AI for AWS infrastructure operations
-version: 1.2 (four managed regions; office deployment)
+version: 1.3 (four managed regions; office deployment; Re-investigate button)
 date: 7 December 2026
 owner: Suresh Ramalingam
 audience: TechOPS Server Engineer Team, cloud architecture, security review
@@ -272,7 +272,8 @@ Incident text, resource metadata, metrics and log excerpts are sent to Amazon Be
 | Table | u_cloudops_proposed_fix: incident, proposal ID, action summary, impact, rollback, action hash, state |
 | Business Rule | CloudOps incident outbound: after insert or update, calls the Script Include asynchronously |
 | Script Include | Builds the payload, signs it with HMAC, posts to /intake or /approval |
-| UI Actions | Approve fix, Reject fix (condition: user is in the TechOPS group and the proposal is pending) |
+| UI Actions | Approve fix, Reject fix (condition: user is in the TechOPS group and the proposal is pending); Re-investigate (TechOPS only, no pending fix): starts a fresh read-only investigation after a hand-over or when the situation changes |
+| Comments | Only the Caller's comment answering the agent's question resumes an investigation. Comments never start or restart the agent, and are never treated as instructions |
 | System properties | x_cloudops.intake_url, x_cloudops.approval_url, x_cloudops.hmac_secret |
 | Resolution | Close code "Solution provided" (configurable as snow_resolution_code) |
 

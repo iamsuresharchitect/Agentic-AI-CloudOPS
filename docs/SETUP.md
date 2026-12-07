@@ -405,6 +405,11 @@ Copy each file's full content into the Script field, replacing the template text
    ```
    Paste `servicenow/ui_action/approve_fix.js` into Script. **Submit**.
 4. **Reject button**: same as step 3, using `name=Reject%20fix^…^action_name=cloudops_reject_fix` and `servicenow/ui_action/reject_fix.js`.
+5. **Re-investigate button**: open `<SNOW>/sys_ui_action.do?sys_id=-1&sysparm_query=name=Re-investigate^table=incident^action_name=cloudops_reinvestigate^form_button=true^show_update=true^active=true` and set Condition to:
+   ```
+   new CloudOpsAgentApi().isTechOps() && !new CloudOpsAgentApi().hasPendingFix(current.getUniqueValue()) && current.getValue('category') == gs.getProperty('x_cloudops.trigger_category', 'Infrastructure')
+   ```
+   Paste `servicenow/ui_action/reinvestigate.js` into Script. **Submit**. TechOPS engineers use it to start a fresh investigation, for example after a hand-over or when the situation has changed. Comments never restart the agent.
 
 ## 10. First end-to-end test (read-only)
 

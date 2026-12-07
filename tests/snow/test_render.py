@@ -55,3 +55,8 @@ def test_execution_note():
     note = render.execution("ec2.start", ExecutionResult(ok=True, request_ids=["r1"], detail="sent"),
                             VerifyResult(ok=False, evidence="status impaired"))
     assert "ec2.start" in note and "r1" in note and "status impaired" in note and "FAILED" in note
+
+
+def test_handover_note_points_to_reinvestigate_button():
+    note = render.handover(None, "agent cannot fix")
+    assert note.splitlines()[-1].startswith("If the situation changes, a TechOPS engineer can click Re-investigate")

@@ -245,3 +245,73 @@ def test_closeout_yielded_does_not_reassign(env):
     n = len(env.snow.assignments)
     closeout.handler({**ev, "mode": "yielded"}, None)
     assert len(env.snow.assignments) == n and env.store.get("abc").status == "yielded"
+
+
+# ---------- re-investigate (TechOPS button) ----------
+
+def reinvestigate(requested_by="eng-1"):
+    return intake.handler(signed({"event": "incident.reinvestigate", "sys_id": "abc",
+                                  "requested_by": requested_by}), None)
+
+
+def finish_first_run(env, outcome="no_issue_found"):
+    ev = start(env)
+    env.brain_result = result(outcome=outcome)
+    investigate.handler(ev, None)
+    env.store.finish("abc", "handed_over")
+    return ev
+
+
+def test_reinvestigate_after_handover_starts_a_new_run_and_reassigns_agent(env):
+    finish_first_run(env)
+    env.snow.incidents["abc"].assigned_to = None
+    r = reinvestigate()
+    assert r["statusCode"] == 202
+    assert len(env.sfn.started) == 2 and env.sfn.started[1]["name"] != env.sfn.started[0]["name"]
+    st = env.store.get("abc")
+    assert st.status not in ("handed_over", "done") and not st.yielded
+    assert env.snow.assignments[-1] == ("abc", "cloudops.agent", None)
+    assert "Re-investigation requested by jane.engineer" in env.snow.notes[-1]
+
+
+def test_reinvestigate_after_engineer_took_the_ticket(env):
+    start(env)
+    env.snow.incidents["abc"].assigned_to = "eng-1"
+    intake.handler(signed({"event": "incident.updated", "sys_id": "abc"}), None)
+    assert env.store.get("abc").yielded
+    assert reinvestigate()["statusCode"] == 202 and len(env.sfn.started) == 2
+    assert not env.store.get("abc").yielded
+
+
+def test_reinvestigate_on_incident_never_seen_starts_first_run(env):
+    env.snow.incidents["abc"].assigned_to = "eng-1"  # a human may hold it; the click is explicit
+    assert reinvestigate()["statusCode"] == 202 and len(env.sfn.started) == 1
+
+
+def test_reinvestigate_refused_for_non_techops(env):
+    finish_first_run(env)
+    env.snow.users["bob"] = "bob.caller"
+    assert reinvestigate(requested_by="bob")["statusCode"] == 403
+    assert reinvestigate(requested_by="")["statusCode"] == 403
+    assert len(env.sfn.started) == 1
+
+
+def test_reinvestigate_refused_while_agent_is_still_working(env):
+    iid = make_instance(env.factory, BUILD_ACCT, R)["InstanceId"]
+    to_approval(env, iid)  # awaiting_approval with a pending proposal
+    r = reinvestigate()
+    assert r["statusCode"] == 409 and "awaiting_approval" in json.loads(r["body"])["error"]
+    assert len(env.sfn.started) == 1 and env.store.get("abc").status == "awaiting_approval"
+
+
+def test_reinvestigate_refused_for_non_trigger_category(env):
+    finish_first_run(env)
+    env.snow.incidents["abc"].category = "Software"
+    assert reinvestigate()["statusCode"] == 400 and len(env.sfn.started) == 1
+
+
+def test_comments_still_do_not_restart_a_finished_run(env):
+    finish_first_run(env)
+    env.snow.replies["abc"] = "can you fix the problem"
+    intake.handler(signed({"event": "caller.replied", "sys_id": "abc"}), None)
+    assert len(env.sfn.started) == 1
